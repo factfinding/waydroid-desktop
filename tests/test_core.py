@@ -1,0 +1,290 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import shutil
+import subprocess
+import unittest
+from unittest.mock import Mock, patch
+
+from waydroid_desktop import doctor, installer, runtime
+
+
+def compatible():
+    keys = ("NAMESPACES", "PID_NS", "NET_NS", "IPC_NS", "UTS_NS", "CGROUPS", "SECCOMP", "SECCOMP_FILTER")
+    config = {"CONFIG_" + key: "y" for key in keys}
+    config.update(CONFIG_ANDROID_BINDER_IPC="y", CONFIG_PGTABLE_LEVELS="3")
+    return dict(arch="loongarch64", distro={"ID": "debian", "PRETTY_NAME": "Debian"},
+                syscalls={"newfstatat": 0, "fstat": 0},
+                pages=4096, config=config, binder=["ok"] * 3, systemd=True,
+                free=20 * 1024**3, wayland=False, waydroid=False)
+
+
+def states(facts):
+    return {check["id"]: check["state"] for check in doctor.assess(facts)}
+
+
+class DoctorTests(unittest.TestCase):
+    def test_4k_three_level_static_binder_is_accepted(self):
+        facts = compatible()
+        doctor.check_for_install({"checks": doctor.assess(facts)})
+        self.assertEqual(states(facts)["binder"], "ok")
+
+    def test_16k_is_blocked(self):
+        facts = compatible()
+        facts["pages"] = 16384
+        self.assertEqual(states(facts)["pages"], "blocked")
+
+    def test_missing_binder_is_blocked(self):
+        facts = compatible()
+        facts["binder"] = ["missing"] * 3
+        del facts["config"]["CONFIG_ANDROID_BINDER_IPC"]
+        self.assertEqual(states(facts)["binder"], "blocked")
+
+    def test_old_kernel_missing_legacy_stat_blocks_android(self):
+        facts = compatible()
+        facts["syscalls"] = {"newfstatat": 38, "fstat": 38}
+        self.assertEqual(states(facts)["syscalls"], "blocked")
+
+    def test_available_legacy_module_is_automatic_preparation(self):
+        facts = compatible()
+        facts["syscalls"] = {"newfstatat": 0, "fstat": 0, "getrlimit": 38, "setrlimit": 38}
+        facts["config"]["CONFIG_LOONGARCH_OW_SYSCALL"] = "m"
+        self.assertEqual(states(facts)["syscalls"], "fix")
+
+    def test_missing_rlimit_without_compatibility_module_blocks(self):
+        facts = compatible()
+        facts["syscalls"] = {"newfstatat": 0, "fstat": 0, "getrlimit": 38, "setrlimit": 38}
+        self.assertEqual(states(facts)["syscalls"], "blocked")
+
+    def test_syscall_probe_is_not_run_on_another_architecture(self):
+        with patch.object(doctor.platform, "machine", return_value="x86_64"), patch.object(doctor.ctypes, "CDLL") as libc:
+            self.assertEqual(doctor.android_syscalls(), {})
+            libc.assert_not_called()
+
+    def test_unloaded_binder_module_is_installer_work(self):
+        facts = compatible()
+        facts["binder"] = ["missing"] * 3
+        facts["config"]["CONFIG_ANDROID_BINDER_IPC"] = "m"
+        self.assertEqual(states(facts)["binder"], "fix")
+
+    def test_permissions_do_not_claim_missing_binder(self):
+        facts = compatible()
+        facts["binder"] = ["permission"] * 3
+        self.assertEqual(states(facts)["binder"], "fix")
+
+    def test_bad_binder_ioctl_blocks(self):
+        facts = compatible()
+        facts["binder"] = ["error", "ok", "ok"]
+        self.assertEqual(states(facts)["binder"], "blocked")
+
+    def test_missing_graphics_and_runtime_are_installable(self):
+        result = states(compatible())
+        self.assertEqual(result["runtime"], "fix")
+        self.assertEqual(result["graphics"], "fix")
+
+    def test_missing_seccomp_filter_blocks(self):
+        facts = compatible()
+        del facts["config"]["CONFIG_SECCOMP_FILTER"]
+        self.assertEqual(states(facts)["container"], "blocked")
+
+    def test_unknown_config_is_not_silently_accepted(self):
+        facts = compatible()
+        facts["config"] = {}
+        with self.assertRaises(RuntimeError):
+            doctor.check_for_install({"checks": doctor.assess(facts)})
+
+    def test_arch_adapter_is_not_claimed(self):
+        facts = compatible()
+        facts["distro"]["ID"] = "arch"
+        self.assertEqual(states(facts)["distro"], "blocked")
+
+    def test_low_disk_space_blocks(self):
+        facts = compatible()
+        facts["free"] = 1024**3
+        self.assertEqual(states(facts)["storage"], "blocked")
+
+    def test_existing_session_does_not_require_install_disk_space(self):
+        facts = compatible()
+        facts["free"] = 1024**3
+        self.assertEqual(doctor.runtime_blockers({"checks": doctor.assess(facts)}), [])
+
+    def test_runtime_gate_catches_missing_syscalls(self):
+        facts = compatible()
+        facts["syscalls"] = {"newfstatat": 38, "fstat": 38}
+        self.assertEqual([item["id"] for item in doctor.runtime_blockers({"checks": doctor.assess(facts)})], ["syscalls"])
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_static_ip_can_be_read_without_a_dhcp_lease(self):
+        neighbors = [{"dst": "192.168.240.2", "lladdr": "00:16:3e:00:00:01", "state": ["REACHABLE"]},
+                     {"dst": "fe80::1", "lladdr": "00:16:3e:00:00:01", "state": ["STALE"]}]
+        self.assertEqual(runtime.bridge_address(json.dumps(neighbors)), "192.168.240.2")
+
+    def test_multiple_or_invalid_neighbors_do_not_guess_an_address(self):
+        neighbors = [{"dst": "192.168.240.2", "lladdr": "a", "state": ["STALE"]},
+                     {"dst": "192.168.240.3", "lladdr": "b", "state": ["STALE"]}]
+        self.assertEqual(runtime.bridge_address(json.dumps(neighbors)), "UNKNOWN")
+        self.assertEqual(runtime.bridge_address("broken"), "UNKNOWN")
+
+    def test_session_running_does_not_imply_container_running(self):
+        state = runtime.parse_status("Session:\tRUNNING\nContainer:\tFROZEN\n")
+        self.assertEqual(state["container"], "FROZEN")
+
+    def test_stopped_session_has_unknown_container_not_running(self):
+        self.assertEqual(runtime.parse_status("Session: STOPPED")["container"], "UNKNOWN")
+
+    def test_error_text_is_not_a_running_session(self):
+        self.assertEqual(runtime.parse_status("Error: init first")["session"], "UNKNOWN")
+
+    def test_app_names_cannot_be_commands(self):
+        apps = runtime.parse_apps("Name: Store: Test\npackageName: com.example.store\nName: bad\npackageName: ;touch /tmp/bad")
+        self.assertEqual(apps, [{"name": "Store: Test", "package": "com.example.store"}])
+
+    def test_launch_rejects_bad_package_before_execution(self):
+        with patch.object(runtime, "user_command") as run:
+            with self.assertRaises(ValueError):
+                runtime.Session().launch("--help;touch /tmp/bad")
+            run.assert_not_called()
+
+    def test_first_boot_uses_foreground_display_path(self):
+        session = runtime.Session()
+        process = Mock()
+        process.poll.return_value = None
+        statuses = [{"session": "STOPPED", "container": "UNKNOWN"},
+                    {"session": "RUNNING", "container": "RUNNING"}]
+        with patch.object(runtime.os, "geteuid", return_value=1000), patch.object(runtime, "collect", return_value={"checks": []}), patch.object(session, "ensure_display"), patch.object(runtime, "status", side_effect=statuses), patch.object(session, "spawn", return_value=process) as spawn:
+            session.start()
+            spawn.assert_called_once_with(["waydroid", "show-full-ui"])
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.images = self.root / "images"
+        self.config = self.root / "waydroid.cfg"
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.manifest = json.loads((Path(__file__).resolve().parents[1] / "data/release.json").read_text())
+        for target, value in (("IMAGES", self.images), ("CONFIG", self.config), ("STATE", self.state), ("USER_DATA", self.root / "userdata")):
+            patcher = patch.object(installer, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(installer, "emit")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_manifest_requires_matching_pair(self):
+        del self.manifest["images"]["vendor"]
+        with self.assertRaises(ValueError):
+            installer.validate_manifest(self.manifest)
+
+    def test_manifest_rejects_local_or_http_url(self):
+        for url in ("http://example.com/system", "file:///etc/passwd"):
+            self.manifest["images"]["system"]["url"] = url
+            with self.assertRaises(ValueError):
+                installer.validate_manifest(self.manifest)
+
+    def test_manifest_rejects_invalid_hash(self):
+        self.manifest["images"]["system"]["image_sha256"] = "broken"
+        with self.assertRaises(ValueError):
+            installer.validate_manifest(self.manifest)
+
+    def test_existing_install_does_not_modify_packages_or_images(self):
+        self.config.write_text("existing userdata installation")
+        with patch.object(doctor, "collect", return_value={"checks": []}), patch.object(doctor, "is_initialized", return_value=True), patch.object(installer, "run") as run:
+            installer.install()
+            run.assert_not_called()
+        self.assertEqual(self.config.read_text(), "existing userdata installation")
+
+    def test_incomplete_existing_config_is_not_reported_as_installed(self):
+        self.config.write_text("incomplete")
+        with patch.object(doctor, "collect", return_value={"checks": []}), patch.object(doctor, "is_initialized", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "不完整"):
+                installer.install()
+
+    def test_partial_init_is_not_reported_as_success(self):
+        self.config.touch()
+        (self.state / "receipt.json").write_text('{"phase":"initializing"}')
+        with patch.object(doctor, "collect", return_value={"checks": []}):
+            with self.assertRaisesRegex(RuntimeError, "上次初始化未完成"):
+                installer.install()
+
+    def test_orphaned_userdata_blocks_reinitialization(self):
+        installer.USER_DATA.mkdir()
+        sentinel = installer.USER_DATA / "user-file"
+        sentinel.write_text("keep me")
+        with patch.object(doctor, "collect", return_value={"checks": []}), patch.object(installer, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "已有 Android 数据"):
+                installer.install()
+            run.assert_not_called()
+        self.assertEqual(sentinel.read_text(), "keep me")
+
+    def test_mismatched_existing_images_are_preserved(self):
+        self.images.mkdir()
+        (self.images / "system.img").write_bytes(b"old image")
+        with self.assertRaises(RuntimeError):
+            installer.publish_images(self.manifest)
+        self.assertEqual((self.images / "system.img").read_bytes(), b"old image")
+
+    def test_second_image_failure_never_publishes_first(self):
+        calls = []
+
+        def unpack(source, destination, digest):
+            calls.append(destination.name)
+            if destination.name == "vendor.img":
+                raise RuntimeError("vendor checksum mismatch")
+            destination.write_bytes(b"new system")
+
+        with patch.object(installer, "trusted_path"), patch.object(installer, "fetch", return_value=Path("cached")), patch.object(installer, "unpack", side_effect=unpack):
+            with self.assertRaisesRegex(RuntimeError, "checksum"):
+                installer.publish_images(self.manifest)
+        self.assertEqual(calls, ["system.img", "vendor.img"])
+        self.assertFalse(self.images.exists())
+        self.assertEqual(list(self.root.glob(".desktop-install-*")), [])
+
+    def test_matching_images_can_resume_without_download(self):
+        self.images.mkdir()
+        for name, item in self.manifest["images"].items():
+            payload = name.encode()
+            (self.images / (name + ".img")).write_bytes(payload)
+            item["image_sha256"] = hashlib.sha256(payload).hexdigest()
+        with patch.object(installer, "fetch") as fetch:
+            installer.publish_images(self.manifest)
+            fetch.assert_not_called()
+
+    def test_symlinked_privileged_metadata_is_rejected(self):
+        target = self.root / "release.json"
+        target.symlink_to("/etc/passwd")
+        with self.assertRaises(RuntimeError):
+            installer.trusted_path(target)
+
+    def test_ineffective_compatibility_module_is_not_persisted(self):
+        modules = self.root / "modules-load.d/waydroid-desktop.conf"
+        report = {"checks": [{"id": "syscalls", "state": "fix"}]}
+        with patch.object(installer, "MODULES", modules), patch.object(installer, "run"), patch.object(doctor, "android_syscalls", return_value={"getrlimit": 38}):
+            with self.assertRaisesRegex(RuntimeError, "仍不可用"):
+                installer.prepare_syscalls(report)
+        self.assertFalse(modules.exists())
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
+    def test_real_decompressor_accepts_correct_image(self):
+        source = self.root / "source.zst"
+        payload = b"Android image fixture\x00" * 2000
+        source.write_bytes(subprocess.check_output(["zstd", "-q", "--stdout"], input=payload))
+        target = self.root / "system.img"
+        installer.unpack(source, target, hashlib.sha256(payload).hexdigest())
+        self.assertEqual(target.read_bytes(), payload)
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
+    def test_real_decompressor_rejects_wrong_image(self):
+        source = self.root / "source.zst"
+        source.write_bytes(subprocess.check_output(["zstd", "-q", "--stdout"], input=b"corrupted artifact"))
+        with self.assertRaisesRegex(RuntimeError, "校验失败"):
+            installer.unpack(source, self.root / "system.img", "0" * 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

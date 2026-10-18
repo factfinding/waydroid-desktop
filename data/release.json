@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "arch": "loongarch64",
+  "release": "v0.2.3-lineage-23.2",
+  "description": "LineageOS 23.2 / Android 16 · 2026-09-19 · 含 Google 服务",
+  "source": "https://github.com/factfinding/lineage-waydroid-loongarch64/tree/v0.2.3",
+  "images": {
+    "system": {
+      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.2.3-lineage-23.2/system.img.zst",
+      "size": 1091698180,
+      "sha256": "8ddb9a464cd878c89ca3fdada2b7d197e29fbfb44868d296c5895a38e3a917ae",
+      "image_sha256": "32c43db3a0c873dd9f7d7ab53087db977a6cd3a7e405a2eccd05e5fc43f4865c"
+    },
+    "vendor": {
+      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.2.3-lineage-23.2/vendor.img.zst",
+      "size": 73648371,
+      "sha256": "6967e74851d7800ff20455981e4f7da9df5099298052532f3a275f684aeb13b6",
+      "image_sha256": "69002bb4ca6a42c63d7fc4e4c3fc24cf390b78f9c572ddb0ec40b13b48cfe8df"
+    }
+  }
+}

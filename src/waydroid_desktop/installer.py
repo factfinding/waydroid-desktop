@@ -1,0 +1,281 @@
+"""Fixed privileged operations; no caller-controlled commands, paths or URLs."""
+
+import configparser
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlparse
+
+from . import doctor, distributions
+
+
+DATA = Path("/usr/share/waydroid-desktop")
+CACHE = Path("/var/cache/waydroid-desktop")
+STATE = Path("/var/lib/waydroid-desktop")
+IMAGES = Path("/etc/waydroid-extra/images")
+CONFIG = Path("/var/lib/waydroid/waydroid.cfg")
+USER_DATA = Path("/var/lib/waydroid/data")
+MODULES = Path("/etc/modules-load.d/waydroid-desktop.conf")
+
+
+def trusted_path(path):
+    """Reject writable/symlinked code, metadata and caches at the root boundary."""
+    path = Path(path)
+    for part in (path, *path.parents):
+        info = part.lstat()
+        if stat.S_ISLNK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RuntimeError(f"路径必须由 root 拥有且不可被其他用户改写：{part}")
+    return path
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def validate_manifest(manifest):
+    if manifest.get("schema") != 1 or manifest.get("arch") != "loongarch64":
+        raise ValueError("不支持的镜像清单格式或架构")
+    if set(manifest.get("images", {})) != {"system", "vendor"}:
+        raise ValueError("必须提供配套 system/vendor 镜像")
+    for item in manifest["images"].values():
+        if urlparse(item.get("url", "")).scheme != "https":
+            raise ValueError("镜像下载必须使用 HTTPS")
+        for key in ("sha256", "image_sha256"):
+            if not re.fullmatch(r"[0-9a-f]{64}", item.get(key, "")):
+                raise ValueError("无效的镜像 SHA-256")
+        if not isinstance(item.get("size"), int) or not 0 < item["size"] <= 8 * 1024**3:
+            raise ValueError("无效的压缩镜像大小")
+    return manifest
+
+
+def emit(event, message, **fields):
+    record = dict(event=event, message=message, time=time.strftime("%Y-%m-%d %H:%M:%S"), **fields)
+    print(json.dumps(record, ensure_ascii=False), flush=True)
+    if STATE.is_dir():
+        with (STATE / "install.jsonl").open("a") as log:
+            log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def run(args):
+    emit("log", "执行：" + " ".join(map(str, args)))
+    # Never inherit proxy, Python, package-manager or loader overrides from a GUI caller.
+    env = dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root", LANG="C.UTF-8",
+               LC_ALL="C.UTF-8", DEBIAN_FRONTEND="noninteractive")
+    with subprocess.Popen(list(map(str, args)), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, env=env) as process:
+        for line in process.stdout:
+            emit("log", line.rstrip())
+        code = process.wait()
+    if code:
+        raise RuntimeError(f"命令退出码 {code}：{args[0]}；请查看安装日志后重试")
+
+
+def atomic_json(path, content):
+    temp = path.with_suffix(".tmp")
+    with temp.open("w") as stream:
+        json.dump(content, stream, ensure_ascii=False, indent=2)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temp.replace(path)
+
+
+def fetch(name, item):
+    target = CACHE / (name + ".img.zst")
+    if target.exists() and target.stat().st_size == item["size"] and digest(target) == item["sha256"]:
+        emit("log", f"复用已校验的 {name} 下载缓存")
+        return target
+    part = target.with_suffix(".part")
+    if part.exists() and part.stat().st_size == item["size"]:
+        if digest(part) == item["sha256"]:
+            part.replace(target)
+            return target
+        part.unlink()
+    if part.exists() and part.stat().st_size > item["size"]:
+        part.unlink()
+    args = ["/usr/bin/curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "30", "--max-time", "7200", "--retry", "3",
+            "--speed-limit", "1024", "--speed-time", "120", "--silent", "--show-error",
+            "--max-filesize", str(item["size"]), "--continue-at", "-", "--output", str(part), item["url"]]
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(args, stdout=errors, stderr=errors) as process:
+            try:
+                while True:
+                    try:
+                        code = process.wait(timeout=5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        size = part.stat().st_size if part.exists() else 0
+                        base = 0.35 if name == "system" else 0.55
+                        emit("step", f"正在下载 {name}：{size / 1024**2:.0f} / {item['size'] / 1024**2:.0f} MiB",
+                             progress=base + 0.15 * min(size / item["size"], 1))
+            except BaseException:
+                process.terminate()
+                process.wait()
+                raise
+        if code:
+            errors.seek(0)
+            raise RuntimeError("镜像下载失败，缓存已保留，可重试：" + errors.read(2000).decode(errors="replace"))
+    if part.stat().st_size != item["size"] or digest(part) != item["sha256"]:
+        part.unlink()
+        raise RuntimeError(f"{name} 下载校验失败；未写入镜像，下次安装将重新下载")
+    part.replace(target)
+    return target
+
+
+def unpack(source, destination, expected):
+    hasher = hashlib.sha256()
+    total = 0
+    with destination.open("xb") as out:
+        with subprocess.Popen(["/usr/bin/zstd", "-dq", "--stdout", str(source)], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                while chunk := process.stdout.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > 8 * 1024**3:
+                        raise RuntimeError("解压镜像超过 8 GiB 限制")
+                    out.write(chunk)
+                    hasher.update(chunk)
+                code = process.wait()
+            except BaseException:
+                process.kill()
+                process.wait()
+                raise
+        out.flush()
+        os.fsync(out.fileno())
+    if code or hasher.hexdigest() != expected:
+        raise RuntimeError(f"{destination.name} 解压校验失败；未替换现有镜像")
+    destination.chmod(0o644)
+
+
+def publish_images(manifest):
+    """Validate BOTH images before a directory rename; never overwrite user images."""
+    if IMAGES.exists():
+        if all((IMAGES / (name + ".img")).is_file() and
+               digest(IMAGES / (name + ".img")) == item["image_sha256"]
+               for name, item in manifest["images"].items()):
+            emit("log", "已有镜像与本次版本一致，复用镜像")
+            return
+        raise RuntimeError(f"{IMAGES} 已存在其他镜像；初版不执行覆盖升级，请保留并手动备份")
+    IMAGES.parent.mkdir(parents=True, exist_ok=True)
+    trusted_path(IMAGES.parent)
+    with tempfile.TemporaryDirectory(prefix=".desktop-install-", dir=IMAGES.parent) as temp:
+        stage = Path(temp) / "images"
+        stage.mkdir(mode=0o755)
+        for index, (name, item) in enumerate(manifest["images"].items()):
+            emit("step", f"下载并校验 {name} 镜像", progress=0.35 + index * 0.2)
+            source = fetch(name, item)
+            emit("log", f"解压并校验 {name} 原始镜像")
+            unpack(source, stage / (name + ".img"), item["image_sha256"])
+        stage.rename(IMAGES)
+
+
+def prepare_syscalls(report):
+    check = next((item for item in report["checks"] if item["id"] == "syscalls"), None)
+    if check and check["state"] == "fix":
+        emit("step", "加载内核提供的 LoongArch 系统调用兼容模块", progress=0.05)
+        run(["modprobe", "la_ow_syscall"])
+        result = doctor.android_syscalls()
+        if not result or any(result.values()):
+            raise RuntimeError("兼容模块加载后系统调用仍不可用，请检查内核")
+        MODULES.parent.mkdir(parents=True, exist_ok=True)
+        trusted_path(MODULES.parent)
+        if not MODULES.exists():
+            MODULES.write_text("# Required by the bundled LoongArch64 Android image.\nla_ow_syscall\n")
+
+
+def install(software=False):
+    report = doctor.collect()
+    doctor.check_for_install(report)
+    prepare_syscalls(report)
+    if CONFIG.exists():
+        receipt = json.loads((STATE / "receipt.json").read_text()) if (STATE / "receipt.json").exists() else {}
+        if receipt and receipt.get("phase") != "ready":
+            raise RuntimeError("上次初始化未完成，已保留镜像和数据；请根据安装日志修复，初版不自动重置现有安装")
+        if not doctor.is_initialized():
+            raise RuntimeError("检测到不完整的 Waydroid 配置，初版不会覆盖修复；请先检查原有安装")
+        emit("done", "检测到已有 Waydroid 配置，保留现有镜像和数据；可直接使用启动与停止功能", progress=1)
+        return
+    if USER_DATA.exists() and any(USER_DATA.iterdir()):
+        raise RuntimeError("发现已有 Android 数据但缺少配置，初版不会自动重新初始化；请先恢复原配置")
+    manifest = validate_manifest(json.loads(trusted_path(DATA / "release.json").read_text()))
+    runtime = trusted_path(DATA / "waydroid-runtime.deb")
+    expected = (DATA / "waydroid-runtime.sha256").read_text().strip()
+    if digest(runtime) != expected:
+        raise RuntimeError("适配版 Waydroid 安装包校验失败，请重新安装桌面程序")
+    emit("step", "安装容器、网络和图形组件", progress=0.1)
+    adapter = distributions.for_system(report["distro"])
+    if adapter is None:
+        raise RuntimeError("当前发行版尚未提供安装适配")
+    for args in adapter.dependency_commands(runtime):
+        run(args)
+    code, linked = doctor.command(["ldd", "/usr/bin/lxc-start"])
+    if code or "libseccomp" not in linked:
+        raise RuntimeError("安装的 LXC 未检测到 libseccomp 支持，请检查发行版 LXC 构建")
+    publish_images(manifest)
+    receipt = dict(release=manifest["release"], phase="initializing", software=software)
+    atomic_json(STATE / "receipt.json", receipt)
+    emit("step", "初始化 Android 容器", progress=0.85)
+    if software:
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        trusted_path(CONFIG.parent)
+        # init merges this properties section into its generated config.
+        CONFIG.write_text("[properties]\nro.hardware.gralloc = default\nro.hardware.egl = swiftshader\n")
+    run(["waydroid", "init", "-i", IMAGES])
+    config = configparser.ConfigParser()
+    config.read(CONFIG)
+    if not config.has_section("waydroid") or config.get("waydroid", "images_path", fallback="") != str(IMAGES):
+        raise RuntimeError("Waydroid 未生成预期配置；初始化未完成")
+    if doctor.binder_probe() != ["ok", "ok", "ok"]:
+        raise RuntimeError("初始化后 Binder 设备验证失败；已保留安装日志")
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "--now", "waydroid-container.service"])
+    receipt["phase"] = "ready"
+    atomic_json(STATE / "receipt.json", receipt)
+    emit("done", "安装完成，请以桌面用户启动 Android；首次启动可能需要几分钟", progress=1)
+
+
+def privileged_main(argv):
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("operation", choices=("install", "start-service"))
+    parser.add_argument("--software", action="store_true")
+    args = parser.parse_args(argv)
+    if os.geteuid() != 0:
+        parser.error("请通过桌面程序的授权提示或 sudo 执行")
+    os.umask(0o022)
+    # A fixed environment also protects subprocess calls made by shared probes.
+    os.environ.clear()
+    os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root", LANG="C.UTF-8")
+    for path in (STATE, CACHE):
+        path.mkdir(parents=True, exist_ok=True, mode=0o755)
+        trusted_path(path)
+    try:
+        with (STATE / "install.lock").open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError("另一个安装任务正在运行，请等待其完成") from None
+            if args.operation == "install":
+                install(args.software)
+            else:
+                if not CONFIG.exists():
+                    raise RuntimeError("请先完成安装")
+                report = doctor.collect()
+                failures = doctor.runtime_blockers(report)
+                if failures:
+                    raise RuntimeError("运行环境不满足要求：" + "；".join(item["detail"] for item in failures))
+                prepare_syscalls(report)
+                run(["systemctl", "start", "waydroid-container.service"])
+                emit("done", "容器服务已就绪；Android 启动状态请查看主界面")
+    except Exception as exc:
+        emit("error", str(exc))
+        return 1
+    return 0

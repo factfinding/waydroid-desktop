@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+# The interpreter ignores PYTHONPATH, the user site and the current directory.
+import sys
+sys.path.insert(0, "/usr/lib/waydroid-desktop")
+from waydroid_desktop.installer import privileged_main
+raise SystemExit(privileged_main(sys.argv[1:]))

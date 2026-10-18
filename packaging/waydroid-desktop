@@ -1,0 +1,5 @@
+#!/usr/bin/python3 -I
+import sys
+sys.path.insert(0, "/usr/lib/waydroid-desktop")
+from waydroid_desktop.__main__ import main
+raise SystemExit(main())

@@ -1,0 +1,68 @@
+# 开发预览验证记录 · 2026-10-18
+
+测试环境为 `/data` 上的 `debian-loong64-test`：Debian forky/loong64、
+KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
+这不是面向所有发行版的兼容性声明。
+
+## 已完成
+
+- 构建架构无关的桌面 `.deb` 和固定源码提交的适配版 Waydroid `.deb`。
+- 在 Debian 从缺少 GTK、LXC、Waydroid 的环境开始安装；程序自动安装容器、
+  网络、音频和图形依赖。Debian LXC 7.0.0 链接 libseccomp。
+- 下载 v0.2.3 配套镜像，压缩文件与解压后的两张镜像 SHA-256 均通过；
+  初始化、服务配置和重复安装时保留已有数据的路径通过。
+- GTK 四个页面、十项检查实际加载。普通用户不能直接运行特权助手，
+  助手拒绝未知操作，polkit 使用固定程序路径和管理员授权。
+- 在 KDE XWayland 上测试嵌套 Weston 的 X11 后端和用户 Wayland socket 创建；
+  不是独立 X11 桌面的完整 Android 回归。
+- 核心测试覆盖损坏镜像、成对发布、已有安装/残留用户数据保护、
+  页面大小、Binder 权限、架构、seccomp、系统调用与运行状态等边界。
+  开发机和 Debian loong64 虚拟机均通过 **39/39**。
+- 通过真实 GTK 按钮回调完成前台启动，检测到 `sys.boot_completed=1`，
+  应用列表返回 **14** 个应用；多窗口属性切换并恢复原值，停止会话后确认 STOPPED。
+  system/vendor incremental 均为 `1789785338`。该 VM 使用软件渲染，首次启动较慢。
+  原来的先后台启动再显示窗口路径在首启时未完成显示初始化，现使用上游
+  `waydroid show-full-ui` 的前台启动入口，并有回归测试固定这一行为。
+- 二次前台启动后再次读取 14 个应用，通过设置应用行的“打开”按钮发出启动请求。
+  Android 首次欢迎向导仍在前台，未替用户完成向导或账号设置；不声称已进入设置应用界面。
+- Android 静态地址 `192.168.240.2`、网关 ping、DNS、外部 IP ping 通过，
+  Android 内执行 curl 访问 `https://deb.debian.org/debian/` 得到 HTTP 200。
+  上游 Waydroid 的 DHCP 租约查询不能显示此静态地址，前端使用网桥唯一 IPv4 邻居记录补充显示。
+
+## 内核验证中发现的问题
+
+`6.10.4-loong64-4k-pagesize-gxde-desktop+` 满足 4 KiB、静态 Binder、
+namespaces 和 seccomp，但直接调用 `newfstatat` / `fstat` 返回 ENOSYS，
+Android `/init` 无法启动。该环境已用于验证界面正确报告问题并禁用启动按钮。
+不能只凭页面大小和 Binder 声称当前镜像兼容。
+
+为继续运行测试，**仅在测试虚拟机**手工加入 AOSC 的
+`7.1.13-aosc-main-4k` 内核与模块，使用 Debian update-initramfs 生成启动镜像。
+来源是宿主已安装的 `linux-kernel-7.1.13` 软件包；vmlinuz SHA-256：
+
+```text
+ef980228ffc947863df59444be151db1d26c98bdaa3a1b0162f031da5cb92466
+```
+
+此内核冷启动、4 KiB、四级页表、BinderFS、SSH、QGA 与 Plasma Wayland 通过。
+一次热重启在加载内核前遇到 UEFI CpuDxe 中断异常，冷启动恢复；不宣称已修复。
+原 Debian 和 GXDE 内核以及磁盘快照均保留。
+
+AOSC 默认加载 `la_ow_syscall`，Debian 没有这个默认配置；缺少模块时
+`getrlimit` / `setrlimit` 返回 ENOSYS，Android keystore2 无法启动。
+安装器现直接检测四个调用，内核提供该模块时自动加载并复核，
+写入自身 modules-load 配置。模块不可用时明确拦截，不按版本号猜测。
+测试内核的复制和切换是开发环境准备，**不属于安装器的自动操作**。
+
+## 证据位置与测试边界
+
+工作区 `logs/waydroid-desktop-*-20261018.*` 和
+`logs/waydroid-desktop-kernel-20261018/` 保存安装、核心测试、GUI 和内核证据；
+目标机 `/var/lib/waydroid-desktop/install.jsonl` 保存安装记录，
+`~/.local/state/waydroid-desktop/session.log` 保存启动输出。
+日志和截图是生成物，不提交到源码仓库。
+
+安装通过不等于 Android 启动通过；界面以用户会话、容器状态以及
+`sys.boot_completed` 分别展示。多发行版、真实 GPU、应用兼容、升级回滚
+和正式签名分发仍需要后续验证。尚未验证 GUI 密码授权交互的自动化回归；
+完整安装通过同一特权助手的管理员 CLI 入口执行。
