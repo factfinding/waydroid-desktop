@@ -345,7 +345,9 @@ class Window(Adw.ApplicationWindow):
                 if report["initialized"]:
                     message = "已安装，可从概览启动"
                 self.progress.set_text(message)
-        if state["boot"]:
+        if state["container"] == "FROZEN":
+            title = "Android 已暂停"
+        elif state["boot"]:
             title = "Android 已就绪"
         elif state["session"] == "RUNNING":
             title = "Android 正在启动…" if state["container"] == "RUNNING" else "会话运行中，容器尚未就绪"
@@ -365,6 +367,8 @@ class Window(Adw.ApplicationWindow):
             self.status_label.set_text("当前环境不满足 Android 运行要求")
             self.state_detail.set_text("请到“安装与环境”查看：" + "、".join(item["title"] for item in self.runtime_failures))
         self.runtime_row.set_subtitle("启动完成" if state["boot"] else "等待 Android 系统启动完成")
+        if state["container"] == "FROZEN":
+            self.runtime_row.set_subtitle("解除桌面锁屏或打开 Android 后恢复运行")
         if "seamless" in state:
             self.set_seamless_state(state["seamless"])
         self.update_actions()

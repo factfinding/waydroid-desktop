@@ -131,6 +131,12 @@ class RuntimeTests(unittest.TestCase):
         state = runtime.parse_status("Session:\tRUNNING\nContainer:\tFROZEN\n")
         self.assertEqual(state["container"], "FROZEN")
 
+    def test_paused_session_is_not_probed_or_reported_as_unbooted(self):
+        with patch.object(runtime.shutil, "which", return_value="/usr/bin/waydroid"), patch.object(Path, "exists", return_value=True), patch.object(runtime, "command", return_value=(0, "Session: RUNNING\nContainer: FROZEN\nIP address: 192.168.240.2")) as run:
+            result = runtime.status()
+            self.assertIsNone(result["boot"])
+            run.assert_called_once_with(["waydroid", "status"])
+
     def test_stopped_session_has_unknown_container_not_running(self):
         self.assertEqual(runtime.parse_status("Session: STOPPED")["container"], "UNKNOWN")
 

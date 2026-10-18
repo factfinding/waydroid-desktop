@@ -17,7 +17,7 @@ KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
   不是独立 X11 桌面的完整 Android 回归。
 - 核心测试覆盖损坏镜像、成对发布、已有安装/残留用户数据保护、
   页面大小、Binder 权限、架构、seccomp、系统调用与运行状态等边界。
-  开发机和 Debian loong64 虚拟机均通过 **39/39**。
+  开发机和 Debian loong64 虚拟机均通过 **40/40**。
 - 通过真实 GTK 按钮回调完成前台启动，检测到 `sys.boot_completed=1`，
   应用列表返回 **14** 个应用；多窗口属性切换并恢复原值，停止会话后确认 STOPPED。
   system/vendor incremental 均为 `1789785338`。该 VM 使用软件渲染，首次启动较慢。

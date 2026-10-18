@@ -45,14 +45,14 @@ def status():
         return dict(session="NOT_INITIALIZED", container="UNKNOWN", ip="—", boot=False)
     code, text = command(["waydroid", "status"])
     result = parse_status(text)
-    result["boot"] = False
+    result["boot"] = None if result["container"] == "FROZEN" else False
     if result["container"] == "RUNNING":
         code, value = command(["waydroid", "prop", "get", "sys.boot_completed"])
         result["boot"] = code == 0 and value.strip() == "1"
-        if result["ip"] == "UNKNOWN":
-            code, neighbors = command(["ip", "-j", "neigh", "show", "dev", "waydroid0"])
-            if code == 0:
-                result["ip"] = bridge_address(neighbors)
+    if result["container"] in ("RUNNING", "FROZEN") and result["ip"] == "UNKNOWN":
+        code, neighbors = command(["ip", "-j", "neigh", "show", "dev", "waydroid0"])
+        if code == 0:
+            result["ip"] = bridge_address(neighbors)
     return result
 
 
