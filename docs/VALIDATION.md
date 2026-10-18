@@ -25,6 +25,10 @@ KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
   `waydroid show-full-ui` 的前台启动入口，并有回归测试固定这一行为。
 - 二次前台启动后再次读取 14 个应用，通过设置应用行的“打开”按钮发出启动请求。
   Android 首次欢迎向导仍在前台，未替用户完成向导或账号设置；不声称已进入设置应用界面。
+  此处“前台”来自 ActivityManager 记录：实际软件渲染窗口在最后观察时仍显示启动画面，
+  即使 `sys.boot_completed=1`、`init.svc.bootanim=stopped`、`service.bootanim.exit=1`。
+  **Android 交互画面尚未验收通过**，不能把后台启动成功等同于图形体验完整可用。
+  最后已正常停止 Android，会话数据保留，桌面前端保持打开。
 - Android 静态地址 `192.168.240.2`、网关 ping、DNS、外部 IP ping 通过，
   Android 内执行 curl 访问 `https://deb.debian.org/debian/` 得到 HTTP 200。
   上游 Waydroid 的 DHCP 租约查询不能显示此静态地址，前端使用网桥唯一 IPv4 邻居记录补充显示。
