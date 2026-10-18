@@ -1,0 +1,1116 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  ArrowDownToLine,
+  ArrowRight,
+  Box,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  CircleHelp,
+  CirclePause,
+  CircleX,
+  Command,
+  Download,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Grid2X2,
+  HardDrive,
+  LayoutDashboard,
+  LoaderCircle,
+  Monitor,
+  Moon,
+  MousePointer2,
+  Play,
+  Plus,
+  Power,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Sun,
+  Terminal,
+  Trash2,
+  TriangleAlert,
+  Wifi,
+  X,
+} from "lucide-react";
+import "./style.css";
+
+const api = window.desktop;
+const NAV = [
+  ["home", LayoutDashboard, "工作台", "你的 Android，从这里开始"],
+  ["apps", Grid2X2, "应用中心", "让 Android 应用融入你的桌面"],
+  ["settings", Settings2, "设置", "按你的习惯，调整每一处细节"],
+  ["install", Download, "安装与环境", "为 Android 准备一个舒适的运行环境"],
+  ["logs", Activity, "诊断", "了解任务进度，找到问题的线索"],
+];
+const errorText = (error) =>
+  String(error?.message || error).replace(
+    /^Error invoking remote method '[^']+': Error: /,
+    "",
+  );
+
+function Button({ children, icon: Icon, kind = "", className = "", ...props }) {
+  return (
+    <button className={`button ${kind} ${className}`} {...props}>
+      {Icon && <Icon size={17} />}
+      {children}
+    </button>
+  );
+}
+function StateBadge({ state }) {
+  const paused = state?.container === "FROZEN";
+  const running = state?.boot === true;
+  const starting = !paused && state?.session === "RUNNING";
+  return (
+    <span className={`badge ${running ? "success" : paused ? "amber" : ""}`}>
+      <span className={`status-dot ${starting ? "pulse" : ""}`} />
+      {running
+        ? "Android 已启动"
+        : paused
+          ? "Android 已暂停"
+          : starting
+            ? "Android 启动中"
+            : state?.initialized
+              ? "Android 未运行"
+              : "等待安装"}
+    </span>
+  );
+}
+function Empty({ icon: Icon = Box, title, detail, children }) {
+  return (
+    <div className="empty">
+      <div className="empty-icon">
+        <Icon size={30} strokeWidth={1.5} />
+      </div>
+      <h3>{title}</h3>
+      <p>{detail}</p>
+      {children}
+    </div>
+  );
+}
+function AppIcon({ app }) {
+  return (
+    <div className="app-icon">
+      {app.icon ? (
+        <img src={app.icon} alt="" />
+      ) : (
+        <span>{(app.name || app.package).slice(0, 1)}</span>
+      )}
+    </div>
+  );
+}
+function AppTile({ app, disabled, onLaunch, onRemove }) {
+  return (
+    <article className="app-tile">
+      <button
+        className="app-launch"
+        disabled={disabled}
+        onClick={() => onLaunch(app)}
+        aria-label={`打开 ${app.name}`}
+      >
+        <AppIcon app={app} />
+        <strong title={app.name}>{app.name}</strong>
+        <span title={app.package}>{app.package}</span>
+        <span className="app-open">
+          <Play size={12} fill="currentColor" /> 打开应用
+        </span>
+      </button>
+      {onRemove && (
+        <button
+          className="remove-app icon-button"
+          title={`卸载 ${app.name}`}
+          aria-label={`卸载 ${app.name}`}
+          disabled={disabled}
+          onClick={() => onRemove(app)}
+        >
+          <Trash2 size={14} />
+        </button>
+      )}
+    </article>
+  );
+}
+
+function Desktop() {
+  const [page, setPage] = useState("home");
+  const [snapshot, setSnapshot] = useState(null);
+  const [busy, setBusy] = useState("");
+  const busyRef = useRef(false);
+  const refreshing = useRef(false);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  const [progress, setProgress] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [apps, setApps] = useState([]);
+  const [appsLoaded, setAppsLoaded] = useState(false);
+  const [search, setSearch] = useState("");
+  const [software, setSoftware] = useState(false);
+  const [saved, setSaved] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [restartRequired, setRestartRequired] = useState(false);
+  const [logs, setLogs] = useState("");
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("desktop-theme") || "light",
+  );
+  const state = snapshot?.state || {};
+  const report = snapshot?.report;
+  const boot = state.boot === true;
+  const blockers = snapshot?.runtime_blockers || [];
+  const canStart = Boolean(state.initialized && blockers.length === 0 && !busy);
+  const checks = report?.checks || [];
+  const installBlocked = checks.some((c) =>
+    ["blocked", "unknown"].includes(c.state),
+  );
+  const currentNav = NAV.find((item) => item[0] === page);
+
+  useEffect(() => {
+    localStorage.setItem("desktop-theme", theme);
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const update = () =>
+      (document.documentElement.dataset.theme =
+        theme === "system" ? (media.matches ? "dark" : "light") : theme);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [theme]);
+
+  const refresh = useCallback(async (full = false) => {
+    if (!api || busyRef.current || refreshing.current) return;
+    refreshing.current = true;
+    try {
+      setSnapshot(await api.snapshot(full));
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!api) {
+      setProblem("桌面服务未连接。请使用 waydroid-desktop 启动此应用。");
+      return;
+    }
+    refresh(true);
+    const timer = setInterval(() => refresh(), 8000);
+    const unsubscribe = api.onProgress((event) => {
+      if (event.event === "notice") {
+        setNotice(event.message);
+        return;
+      }
+      setEvents((previous) => [...previous.slice(-199), event.message]);
+      if (typeof event.progress === "number")
+        setProgress({ value: event.progress, message: event.message });
+    });
+    return () => {
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!boot) {
+      setAppsLoaded(false);
+      setApps([]);
+      setSaved(null);
+      setDraft(null);
+      return;
+    }
+    let active = true;
+    api
+      .apps()
+      .then((values) => {
+        if (active) {
+          setApps(values);
+          setAppsLoaded(true);
+        }
+      })
+      .catch((error) => {
+        if (active) setProblem(errorText(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [boot]);
+
+  useEffect(() => {
+    if (page !== "settings" || !boot) return;
+    let active = true;
+    api
+      .settings()
+      .then((values) => {
+        if (active) {
+          setSaved(values);
+          setDraft(values);
+        }
+      })
+      .catch((error) => {
+        if (active) setProblem(errorText(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, boot]);
+
+  async function job(title, task, success) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(title);
+    setProblem("");
+    setProgress(null);
+    setEvents((previous) => [...previous.slice(-199), title]);
+    try {
+      const result = await task();
+      if (!result?.canceled)
+        setNotice(result?.message || success || `${title}完成`);
+      return result;
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      busyRef.current = false;
+      setBusy("");
+      await refresh(true);
+    }
+  }
+  const launch = (app) =>
+    job(`打开 ${app.name}`, () => api.launch(app.package));
+  const start = () =>
+    job(
+      "打开 Android 桌面",
+      () => api.start(),
+      "已请求打开 Android 桌面，请等待画面就绪",
+    );
+  const stop = () => job("停止 Android", () => api.stop());
+  async function reloadApps() {
+    await job("刷新应用列表", async () => {
+      const values = await api.apps();
+      setApps(values);
+      setAppsLoaded(true);
+    });
+  }
+  async function installApk() {
+    await job("安装 APK", async () => {
+      const result = await api.installApk();
+      if (!result.canceled) {
+        setApps(await api.apps());
+        setAppsLoaded(true);
+      }
+      return result;
+    });
+  }
+  async function remove(app) {
+    await job(`卸载 ${app.name}`, async () => {
+      const result = await api.remove(app.package);
+      if (!result.canceled) setApps(await api.apps());
+      return result;
+    });
+  }
+  async function saveSettings() {
+    await job("保存显示设置", async () => {
+      const result = await api.saveSettings(draft);
+      setSaved(result.values);
+      setDraft(result.values);
+      if (result.restart_required) setRestartRequired(true);
+      return {
+        message: result.restart_required
+          ? "设置已保存，重启 Android 后完整生效"
+          : "设置没有变化",
+      };
+    });
+  }
+  async function restart() {
+    await job("重启 Android", async () => {
+      await api.stop();
+      await api.start();
+      setRestartRequired(false);
+    });
+  }
+  const openSettings = () =>
+    launch({ package: "com.android.settings", name: "Android 系统设置" });
+  const runtimeDescription = boot
+    ? "应用和设置已经准备就绪。"
+    : state.container === "FROZEN"
+      ? "打开 Android 桌面以恢复会话。"
+      : state.session === "RUNNING"
+        ? "系统正在启动，应用列表将自动载入。"
+        : state.initialized
+          ? "环境已安装，随时开始你的 Android 体验。"
+          : "完成一次安装，让 Android 应用成为桌面的一部分。";
+  const filtered = apps.filter((app) =>
+    `${app.name} ${app.package}`.toLowerCase().includes(search.toLowerCase()),
+  );
+  const statusFor = (check) =>
+    check.state === "ok"
+      ? "已就绪"
+      : check.state === "fix"
+        ? "自动配置"
+        : check.state === "unknown"
+          ? "待确认"
+          : "需处理";
+
+  return (
+    <div className="desktop-shell">
+      <aside className="sidebar">
+        <a
+          className="brand"
+          href="#"
+          onClick={(event) => {
+            event.preventDefault();
+            setPage("home");
+          }}
+        >
+          <span className="brand-mark">
+            <Smartphone size={25} />
+          </span>
+          <span>
+            waydroid<small>DESKTOP</small>
+          </span>
+        </a>
+        <div className="nav-caption">工作空间</div>
+        <nav aria-label="主导航">
+          {NAV.map(([key, Icon, title]) => (
+            <button
+              key={key}
+              className={`nav-item ${page === key ? "active" : ""}`}
+              aria-current={page === key ? "page" : undefined}
+              onClick={() => setPage(key)}
+            >
+              <Icon size={19} />
+              <span>{title}</span>
+              {page === key && <span className="nav-dot" />}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="platform-card">
+            <div className="platform-symbol">
+              <Command size={19} />
+            </div>
+            <div>
+              <strong>为 LoongArch 而来</strong>
+              <span>Android × Linux</span>
+            </div>
+          </div>
+          <div className="sidebar-version">
+            <span>
+              <i className={`status-dot ${snapshot ? "connected" : ""}`} />
+              {snapshot ? "本地服务已连接" : "正在连接"}
+            </span>
+            <span>v{snapshot?.version || "0.2.0"}</span>
+          </div>
+        </div>
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>我的工作空间</span>
+            <ChevronRight size={14} />
+            <strong>{currentNav[2]}</strong>
+          </div>
+          <div className="top-actions">
+            <span className="preview-label">开发预览</span>
+            <button
+              className="icon-button"
+              title="重新检测"
+              aria-label="重新检测"
+              disabled={Boolean(busy)}
+              onClick={() => refresh(true)}
+            >
+              <RefreshCw size={17} />
+            </button>
+            <span className="avatar">W</span>
+          </div>
+        </header>
+        <main>
+          <div className="page-heading">
+            <div>
+              <h1>{currentNav[2]}</h1>
+              <p>{currentNav[3]}</p>
+            </div>
+            <StateBadge state={state} />
+          </div>
+          {problem && (
+            <div className="message error" role="alert">
+              <TriangleAlert size={19} />
+              <span>{problem}</span>
+              <button
+                className="icon-button"
+                aria-label="关闭错误提示"
+                onClick={() => setProblem("")}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {busy && (
+            <div className="message task" role="status">
+              <LoaderCircle className="spin" size={18} />
+              <span>
+                {busy}
+                <small>
+                  {progress?.message || "请稍候，任务正在本机执行…"}
+                </small>
+              </span>
+              {progress && <progress max="1" value={progress.value} />}
+            </div>
+          )}
+
+          {page === "home" && (
+            <>
+              <section className="hero">
+                <div className="hero-copy">
+                  <div className="eyebrow">
+                    <span /> ANDROID, AT HOME.
+                  </div>
+                  <h2>
+                    你的应用，
+                    <br />
+                    更大的可能。
+                  </h2>
+                  <p>{runtimeDescription}</p>
+                  <div className="hero-actions">
+                    {state.initialized ? (
+                      <Button
+                        icon={Play}
+                        kind="mint"
+                        disabled={!canStart}
+                        onClick={start}
+                      >
+                        {boot || state.container === "FROZEN"
+                          ? "打开 Android 桌面"
+                          : "启动 Android"}
+                      </Button>
+                    ) : (
+                      <Button
+                        icon={ArrowRight}
+                        kind="mint"
+                        onClick={() => setPage("install")}
+                      >
+                        开始安装
+                      </Button>
+                    )}
+                    <button
+                      className="hero-link"
+                      onClick={() => setPage("apps")}
+                    >
+                      浏览应用 <ArrowRight size={16} />
+                    </button>
+                  </div>
+                  <div className="hero-foot">
+                    <ShieldCheck size={14} /> 本地运行 <span>·</span> 桌面融合{" "}
+                    <span>·</span> 自由掌控
+                  </div>
+                </div>
+                <div className="hero-art" aria-hidden="true">
+                  <div className="orbit orbit-one" />
+                  <div className="orbit orbit-two" />
+                  <div className="floating-tile tile-a">
+                    <Grid2X2 size={22} />
+                  </div>
+                  <div className="floating-tile tile-b">
+                    <MousePointer2 size={22} />
+                  </div>
+                  <div className="android-shape">
+                    <div className="antenna left" />
+                    <div className="antenna right" />
+                    <div className="android-head">
+                      <i />
+                      <i />
+                    </div>
+                    <div className="android-body" />
+                    <div className="android-leg left" />
+                    <div className="android-leg right" />
+                  </div>
+                  <div className="art-caption">
+                    <span className="status-dot" /> MADE FOR YOUR DESKTOP
+                  </div>
+                </div>
+              </section>
+              <div className="stats-grid">
+                <div className="stat-card">
+                  <span className="stat-icon">
+                    <Monitor size={21} />
+                  </span>
+                  <div>
+                    <span>宿主系统</span>
+                    <strong>{report?.distro?.PRETTY_NAME || "正在检测"}</strong>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <span className="stat-icon">
+                    <ShieldCheck size={21} />
+                  </span>
+                  <div>
+                    <span>内核</span>
+                    <strong title={report?.kernel}>
+                      {report?.kernel || "正在检测"}
+                    </strong>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <span className="stat-icon">
+                    <Wifi size={21} />
+                  </span>
+                  <div>
+                    <span>Android 地址</span>
+                    <strong>
+                      {state.ip && !["UNKNOWN", "—"].includes(state.ip)
+                        ? state.ip
+                        : "尚未连接"}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+              <div className="section-heading">
+                <h2>
+                  你的应用{" "}
+                  <span className="count">
+                    {appsLoaded ? apps.length : "—"}
+                  </span>
+                </h2>
+                <button className="text-button" onClick={() => setPage("apps")}>
+                  查看全部 <ArrowRight size={15} />
+                </button>
+              </div>
+              {appsLoaded && apps.length > 0 ? (
+                <div className="app-grid home-apps">
+                  {apps.slice(0, 5).map((app) => (
+                    <AppTile
+                      key={app.package}
+                      app={app}
+                      disabled={Boolean(busy) || !boot}
+                      onLaunch={launch}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="panel">
+                  <Empty
+                    icon={Grid2X2}
+                    title={boot ? "正在准备应用列表" : "应用，从启动开始"}
+                    detail={
+                      boot
+                        ? "也可以前往应用中心手动刷新。"
+                        : "Android 启动完成后，已安装的应用会出现在这里。"
+                    }
+                  />
+                </div>
+              )}
+              <div className="section-heading">
+                <h2>快捷操作</h2>
+                <span className="section-caption">少一些步骤，多一些专注</span>
+              </div>
+              <div className="quick-grid">
+                <button
+                  className="quick-card"
+                  disabled={!boot || Boolean(busy)}
+                  onClick={installApk}
+                >
+                  <span className="quick-icon">
+                    <Plus size={21} />
+                  </span>
+                  <div>
+                    <strong>安装本地应用</strong>
+                    <span>选择一个 APK 文件</span>
+                  </div>
+                  <ChevronRight size={17} />
+                </button>
+                <button
+                  className="quick-card"
+                  onClick={() => setPage("settings")}
+                >
+                  <span className="quick-icon">
+                    <Settings2 size={21} />
+                  </span>
+                  <div>
+                    <strong>调整使用体验</strong>
+                    <span>窗口模式与显示设置</span>
+                  </div>
+                  <ChevronRight size={17} />
+                </button>
+                <button
+                  className="quick-card"
+                  disabled={state.session !== "RUNNING" || Boolean(busy)}
+                  onClick={stop}
+                >
+                  <span className="quick-icon">
+                    <Power size={21} />
+                  </span>
+                  <div>
+                    <strong>停止 Android</strong>
+                    <span>释放运行资源</span>
+                  </div>
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            </>
+          )}
+
+          {page === "apps" && (
+            <>
+              <div className="apps-toolbar">
+                <label className="search">
+                  <Search size={18} />
+                  <input
+                    placeholder="搜索应用名称或包名"
+                    aria-label="搜索应用"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {search && (
+                    <button
+                      className="icon-button"
+                      aria-label="清空搜索"
+                      onClick={() => setSearch("")}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </label>
+                <Button
+                  icon={RefreshCw}
+                  disabled={!boot || Boolean(busy)}
+                  onClick={reloadApps}
+                >
+                  刷新
+                </Button>
+                <Button
+                  icon={Plus}
+                  kind="primary"
+                  disabled={!boot || Boolean(busy)}
+                  onClick={installApk}
+                >
+                  安装 APK
+                </Button>
+              </div>
+              <div className="section-heading">
+                <h2>
+                  全部应用{" "}
+                  <span className="count">
+                    {appsLoaded ? apps.length : "—"}
+                  </span>
+                </h2>
+                <span className="section-caption">点击图标，在桌面打开</span>
+              </div>
+              {!boot ? (
+                <div className="panel">
+                  <Empty
+                    icon={Power}
+                    title="先启动 Android"
+                    detail={runtimeDescription}
+                  >
+                    <Button
+                      kind="primary"
+                      icon={Play}
+                      disabled={!canStart}
+                      onClick={start}
+                    >
+                      打开 Android 桌面
+                    </Button>
+                  </Empty>
+                </div>
+              ) : !appsLoaded ? (
+                <div className="panel">
+                  <Empty
+                    icon={LoaderCircle}
+                    title="正在读取应用"
+                    detail="首次启动可能需要一些时间。"
+                  />
+                </div>
+              ) : filtered.length ? (
+                <div className="app-grid">
+                  {filtered.map((app) => (
+                    <AppTile
+                      key={app.package}
+                      app={app}
+                      disabled={Boolean(busy)}
+                      onLaunch={launch}
+                      onRemove={remove}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="panel">
+                  <Empty
+                    icon={Search}
+                    title={search ? "没有找到这个应用" : "还没有可显示的应用"}
+                    detail={
+                      search
+                        ? "试试其他名称或包名。"
+                        : "安装一个 APK，或稍后刷新列表。"
+                    }
+                  />
+                </div>
+              )}
+              <div className="subtle-note">
+                <CircleHelp size={15} /> APK 安装结果由 Android
+                决定。提交后可刷新列表确认。
+              </div>
+            </>
+          )}
+
+          {page === "settings" && (
+            <>
+              <section className="panel settings-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      <Monitor size={19} /> 显示与窗口
+                    </h2>
+                    <p>让 Android 以你喜欢的方式出现在桌面。</p>
+                  </div>
+                  <Button
+                    icon={ExternalLink}
+                    disabled={!boot || Boolean(busy)}
+                    onClick={openSettings}
+                  >
+                    Android 系统设置
+                  </Button>
+                </div>
+                {!boot && (
+                  <div className="inline-notice">
+                    <CircleHelp size={17} /> 启动 Android
+                    后可以读取和修改这些设置。
+                  </div>
+                )}
+                <fieldset disabled={!boot || !draft || Boolean(busy)}>
+                  <div className="mode-grid">
+                    <button
+                      className={`mode-card ${draft?.seamless === true ? "selected" : ""}`}
+                      aria-pressed={draft?.seamless === true}
+                      onClick={() => setDraft({ ...draft, seamless: true })}
+                    >
+                      <div className="mode-illustration seamless-art">
+                        <i />
+                        <i />
+                        <i />
+                      </div>
+                      <div className="mode-title">
+                        <strong>桌面融合</strong>
+                        <span className="radio-indicator">
+                          {draft?.seamless === true && <Check size={12} />}
+                        </span>
+                      </div>
+                      <p>应用以独立窗口打开，融入 Linux 桌面。</p>
+                    </button>
+                    <button
+                      className={`mode-card ${draft?.seamless === false ? "selected" : ""}`}
+                      aria-pressed={draft?.seamless === false}
+                      onClick={() => setDraft({ ...draft, seamless: false })}
+                    >
+                      <div className="mode-illustration full-art">
+                        <i />
+                        <span>
+                          <Grid2X2 size={25} />
+                        </span>
+                      </div>
+                      <div className="mode-title">
+                        <strong>完整桌面</strong>
+                        <span className="radio-indicator">
+                          {draft?.seamless === false && <Check size={12} />}
+                        </span>
+                      </div>
+                      <p>在一个窗口里使用完整的 Android 桌面。</p>
+                    </button>
+                  </div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>完整桌面分辨率</strong>
+                      <p>
+                        宽、高同时设为 0 使用默认值；桌面融合时跟随应用窗口。
+                      </p>
+                    </div>
+                    <div className="resolution-inputs">
+                      <input
+                        type="number"
+                        min="0"
+                        max="3840"
+                        aria-label="桌面宽度"
+                        disabled={draft?.seamless}
+                        value={draft?.width ?? 0}
+                        onChange={(e) =>
+                          setDraft({ ...draft, width: Number(e.target.value) })
+                        }
+                      />
+                      <span>×</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="3840"
+                        aria-label="桌面高度"
+                        disabled={draft?.seamless}
+                        value={draft?.height ?? 0}
+                        onChange={(e) =>
+                          setDraft({ ...draft, height: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>独立光标图层</strong>
+                      <p>改变鼠标光标的绘制方式，适用于部分光标显示异常。</p>
+                    </div>
+                    <button
+                      role="switch"
+                      aria-label="独立光标图层"
+                      aria-checked={draft?.cursor || false}
+                      className={`switch ${draft?.cursor ? "on" : ""}`}
+                      onClick={() =>
+                        setDraft({ ...draft, cursor: !draft.cursor })
+                      }
+                    >
+                      <span />
+                    </button>
+                  </div>
+                  <div className="settings-actions">
+                    <span>修改后需要重启 Android 完整生效。</span>
+                    <Button
+                      kind="primary"
+                      icon={Check}
+                      disabled={JSON.stringify(saved) === JSON.stringify(draft)}
+                      onClick={saveSettings}
+                    >
+                      保存设置
+                    </Button>
+                  </div>
+                </fieldset>
+              </section>
+              {restartRequired && (
+                <div className="message task">
+                  <RefreshCw size={18} />
+                  <span>
+                    显示设置已保存。重启会关闭当前 Android
+                    应用，请先保存应用内的工作。
+                  </span>
+                  <Button disabled={Boolean(busy)} onClick={restart}>
+                    重启 Android
+                  </Button>
+                </div>
+              )}
+              <section className="panel settings-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      <Sun size={19} /> 外观
+                    </h2>
+                    <p>选择这个控制中心的界面风格。</p>
+                  </div>
+                </div>
+                <div className="theme-options">
+                  {[
+                    ["light", Sun, "浅色"],
+                    ["dark", Moon, "深色"],
+                    ["system", Monitor, "跟随系统"],
+                  ].map(([key, Icon, title]) => (
+                    <button
+                      key={key}
+                      className={`theme-option ${theme === key ? "selected" : ""}`}
+                      aria-pressed={theme === key}
+                      onClick={() => setTheme(key)}
+                    >
+                      <Icon size={18} />
+                      {title}
+                      {theme === key && <Check size={14} />}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <div className="subtle-note">
+                <CircleHelp size={15} />{" "}
+                账户、通知、权限等设置可通过上方「Android 系统设置」打开。
+              </div>
+            </>
+          )}
+
+          {page === "install" && (
+            <>
+              <section className="release-card">
+                <div className="release-icon">
+                  <Smartphone size={30} />
+                </div>
+                <div>
+                  <span className="eyebrow">配套 ANDROID 镜像</span>
+                  <h2>
+                    LineageOS 23.2 <span>/ Android 16</span>
+                  </h2>
+                  <p>v0.2.3 · 2026.09.19 · 含 Google 服务与 Play 商店</p>
+                </div>
+                <span className="badge">LoongArch64</span>
+              </section>
+              <section className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>
+                      <ShieldCheck size={19} /> 环境检查
+                    </h2>
+                    <p>内核要求会在这里说明；可安装的依赖由安装程序处理。</p>
+                  </div>
+                  <Button
+                    icon={RefreshCw}
+                    disabled={Boolean(busy)}
+                    onClick={() => refresh(true)}
+                  >
+                    重新检查
+                  </Button>
+                </div>
+                <div className="check-list">
+                  {checks.map((check) => (
+                    <div key={check.id} className={`check-row ${check.state}`}>
+                      <span className="check-icon">
+                        {check.state === "ok" ? (
+                          <CheckCircle2 size={19} />
+                        ) : check.state === "fix" ? (
+                          <Download size={19} />
+                        ) : (
+                          <TriangleAlert size={19} />
+                        )}
+                      </span>
+                      <div>
+                        <strong>{check.title}</strong>
+                        <p>{check.detail}</p>
+                      </div>
+                      <span className={`check-label ${check.state}`}>
+                        {statusFor(check)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="panel settings-panel">
+                <div className="setting-row">
+                  <div>
+                    <strong>使用软件渲染</strong>
+                    <p>
+                      适合没有 3D 加速的测试虚拟机，速度较慢。仅首次安装生效。
+                    </p>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-label="使用软件渲染"
+                    aria-checked={software}
+                    disabled={Boolean(busy) || state.initialized}
+                    className={`switch ${software ? "on" : ""}`}
+                    onClick={() => setSoftware(!software)}
+                  >
+                    <span />
+                  </button>
+                </div>
+                <div className="install-bottom">
+                  <p>
+                    <ShieldCheck size={16} /> 安装依赖和镜像需要管理员授权。已有
+                    Android 数据会保留。
+                  </p>
+                  <Button
+                    icon={state.initialized ? Check : Download}
+                    kind="primary"
+                    disabled={
+                      !report ||
+                      installBlocked ||
+                      state.initialized ||
+                      Boolean(busy)
+                    }
+                    onClick={() =>
+                      job("安装 Android 环境", () => api.install(software))
+                    }
+                  >
+                    {state.initialized ? "环境已安装" : "安装 Android 环境"}
+                  </Button>
+                </div>
+                {progress && (
+                  <progress
+                    className="install-progress"
+                    value={progress.value}
+                    max="1"
+                  />
+                )}
+              </section>
+              <div className="subtle-note">
+                <CircleHelp size={15} /> 当前安装适配支持
+                Debian。此配套镜像尚未包含 10 月的 Seamless 窗口改动。
+              </div>
+            </>
+          )}
+
+          {page === "logs" && (
+            <>
+              <div className="diagnostic-summary">
+                <div className="diagnostic-symbol">
+                  <Activity size={26} />
+                </div>
+                <div>
+                  <h2>每一步，都有迹可循</h2>
+                  <p>在这里查看当前任务与保存的安装、会话日志。</p>
+                </div>
+                <Button
+                  icon={ArrowDownToLine}
+                  disabled={Boolean(busy)}
+                  onClick={() => job("导出日志", () => api.exportLogs())}
+                >
+                  导出日志
+                </Button>
+              </div>
+              <section className="panel">
+                <div className="panel-heading">
+                  <h2>
+                    <Terminal size={18} /> 任务记录
+                  </h2>
+                  <Button
+                    icon={RefreshCw}
+                    disabled={Boolean(busy)}
+                    onClick={() =>
+                      job("读取日志", async () => {
+                        setLogs(await api.logs());
+                      })
+                    }
+                  >
+                    读取已保存日志
+                  </Button>
+                </div>
+                <pre className="log-view" aria-label="任务日志">
+                  {logs ||
+                    events.join("\n") ||
+                    "暂无任务记录。启动、安装和设置操作的进度会显示在这里。"}
+                </pre>
+              </section>
+              <div className="subtle-note">
+                <ShieldCheck size={15} />{" "}
+                日志保留在本机，不会自动上传。分享前请检查是否包含个人信息。
+              </div>
+            </>
+          )}
+          <footer className="page-footer">
+            <span>Waydroid Desktop</span>
+            <span>为开放的桌面，打开更多可能。</span>
+          </footer>
+        </main>
+      </div>
+      {notice && (
+        <div className="toast" role="status">
+          <CheckCircle2 size={18} />
+          <span>{notice}</span>
+          <button
+            className="icon-button"
+            aria-label="关闭提示"
+            onClick={() => setNotice("")}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<Desktop />);

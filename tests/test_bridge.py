@@ -1,0 +1,127 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from waydroid_desktop import bridge, settings
+
+
+class SettingsTests(unittest.TestCase):
+    def values(self, **overrides):
+        return dict(seamless=False, cursor=False, width=1280, height=800, **overrides)
+
+    def test_invalid_settings_cannot_execute_commands(self):
+        examples = [dict(seamless="true", cursor=False, width=1280, height=800),
+                    dict(seamless=True, cursor=False, width=True, height=800),
+                    dict(seamless=True, cursor=False, width=1, height=800),
+                    dict(seamless=False, cursor=False, width=0, height=800),
+                    dict(seamless=False, cursor=False, width=1280, height=800, command="whoami")]
+        with patch.object(settings, "user_command") as command:
+            for value in examples:
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    settings.apply(value)
+            command.assert_not_called()
+
+    def test_default_resolution_is_unset(self):
+        self.assertEqual(settings.validate(dict(seamless=False, cursor=True, width=0, height=0))["width"], "")
+
+    def test_upstream_error_text_is_not_a_default_setting(self):
+        with patch.object(settings, "user_command", return_value="[10:42:00] Failed to access IPlatform service"):
+            with self.assertRaisesRegex(RuntimeError, "无法读取显示设置"):
+                settings.read()
+
+    def test_silent_write_failure_restores_every_changed_property(self):
+        props = {prop: value for prop, value in zip(settings.PROPERTIES.values(), ("false", "false", "1024", "768"))}
+        original = props.copy()
+        def command(args):
+            if args[1] == "get":
+                return props[args[2]]
+            if args[2].endswith(".height") and args[3] == "800":
+                return ""  # Upstream exit 0 without changing the value.
+            props[args[2]] = args[3]
+            return ""
+        with patch.object(settings, "user_command", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "已恢复原设置"):
+                settings.apply(dict(seamless=True, cursor=True, width=1280, height=800))
+        self.assertEqual(props, original)
+
+    def test_failed_rollback_is_reported(self):
+        count = 0
+        def command(args):
+            nonlocal count
+            if args[1] == "get":
+                return "false" if "windows" in args[2] or "cursor" in args[2] else "0"
+            count += 1
+            raise RuntimeError("connection lost")
+        with patch.object(settings, "user_command", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "未能恢复：seamless"):
+                settings.apply(dict(seamless=True, cursor=False, width=0, height=0))
+        self.assertEqual(count, 2)
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.service = bridge.Service()
+
+    def test_no_generic_shell_operation(self):
+        for method in ("shell", "exec", "reboot", None):
+            with self.assertRaises(ValueError):
+                self.service.dispatch(method, {})
+
+    def test_frozen_container_does_not_get_mutated(self):
+        with patch.object(bridge.runtime, "status", return_value={"boot": None, "container": "FROZEN"}), patch.object(bridge.settings, "apply") as apply:
+            with self.assertRaisesRegex(RuntimeError, "等待启动完成"):
+                self.service.dispatch("save-settings", {})
+            apply.assert_not_called()
+
+    def test_package_names_cannot_inject_arguments(self):
+        with patch.object(self.service, "require_boot"), patch.object(self.service.session, "launch") as launch:
+            for value in ("--help", "com.example; id", "../secret", "a\nb.c", 123):
+                with self.assertRaises(ValueError):
+                    self.service.dispatch("launch", {"package": value})
+            launch.assert_not_called()
+
+    def test_uninstall_exit_zero_is_not_success_if_app_remains(self):
+        with patch.object(self.service, "require_boot"), patch.object(bridge.runtime, "applications", return_value=[{"package": "com.example.app"}]), patch.object(bridge.runtime, "user_command", return_value=""), patch.object(bridge.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "卸载未完成"):
+                self.service.dispatch("remove", {"package": "com.example.app"})
+
+    def test_install_apk_does_not_claim_asynchronous_completion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "test.apk"
+            apk.write_bytes(b"placeholder")
+            with patch.object(self.service, "require_boot"), patch.object(bridge.runtime, "user_command", return_value="") as command:
+                result = self.service.dispatch("install-apk", {"path": str(apk)})
+                self.assertIn("已提交", result["message"])
+                command.assert_called_once_with(["app", "install", str(apk)], timeout=180)
+
+    def test_relative_apk_rejected(self):
+        with patch.object(self.service, "require_boot"), patch.object(bridge.runtime, "user_command") as command:
+            with self.assertRaises(ValueError):
+                self.service.dispatch("install-apk", {"path": "../test.apk"})
+            command.assert_not_called()
+
+    def test_install_software_parameter_is_strict(self):
+        with patch.object(self.service, "helper") as helper:
+            with self.assertRaises(ValueError):
+                self.service.dispatch("install", {"software": "false"})
+            helper.assert_not_called()
+
+    def test_helper_has_fixed_operation_vocabulary(self):
+        with self.assertRaises(ValueError):
+            self.service.helper("arbitrary-operation")
+
+    def test_binder_error_with_zero_exit_is_reported(self):
+        with patch.object(bridge.runtime, "user_command", return_value="[10:36:17] Failed with code: -3"):
+            with self.assertRaisesRegex(RuntimeError, "操作未完成"):
+                self.service.app_command(["app", "remove", "com.example.app"], 120)
+
+    def test_async_uninstall_waits_for_package_monitor(self):
+        app = {"package": "com.example.app"}
+        with patch.object(self.service, "require_boot"), patch.object(self.service, "snapshot", return_value={}), patch.object(bridge.runtime, "user_command", return_value=""), patch.object(bridge.runtime, "applications", side_effect=[[app], [app], []]), patch.object(bridge.time, "sleep") as sleep:
+            self.service.dispatch("remove", {"package": app["package"]})
+            sleep.assert_called_once_with(1)
+
+
+if __name__ == "__main__":
+    unittest.main()

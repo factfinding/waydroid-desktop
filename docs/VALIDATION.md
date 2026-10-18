@@ -4,7 +4,39 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
-## 已完成
+## 0.2 Electron / React 界面
+
+- 打包 Electron **43.7.7** 社区 LoongArch 构建，固定归档 SHA-256；
+  开发机的 `npm audit` 未报告已知漏洞。运行库的社区来源及最低 ABI 见 README。
+- x86_64 WSL 图形会话和上述 Debian loong64 Plasma Wayland 均启动实际 Electron，
+  使用真实 Python bridge，未替换为模拟运行状态；未禁用 Chromium 沙箱。
+- 五个页面、十项环境检查、浅深色切换和重新加载后的主题保存通过。
+  Debian VM 返回 `boot_completed=1`、真实 IP `192.168.240.2`，
+  **14 个应用及真实 PNG 图标**正确加载，名称/包名过滤与清空搜索通过。
+- 通过设置页面切换光标图层、点击保存、读回验证并恢复原值；未重启 Android。
+  显示设置发生错误时的恢复行为、非法参数、停止/暂停状态限制有后端测试。
+- 本机 Electron 主进程测试了原生对话框返回取消时不执行安装/卸载，以及选择
+  导出路径后的真实日志写入；使用测试替身控制对话框返回值，未声称人工点击过
+  KDE 文件选择器或输入过 polkit 密码。
+- 原有 40 项测试加新后端边界测试共 **55 项**通过；Node IPC/资源边界测试 **3 项**通过。
+  UI 脚本为 `scripts/ui-smoke.cjs`，截图在 `build/screenshots/`。
+- 通过同一 bridge 实际安装私有 `org.waydroid.seamlessprobe` APK，并从应用列表确认。
+  公开配套镜像的 Waydroid 卸载接口返回 Binder `Failed with code: -3`，CLI 仍退出 0；
+  前端现在识别这种错误并明确报告未完成，不伪报成功。测试 APK 最后用管理员
+  `waydroid shell -- pm uninstall org.waydroid.seamlessprobe` 清理并复查，原有应用保留。
+  **当前镜像的前端卸载成功路径尚未通过**，需要后续修复 Android 侧接口。
+- 当前 VM 在本轮检查时 Android 已运行；保留会话，未切换内核、重装镜像、清空数据，
+  未重启或修改物理 AOSC 宿主的 Android。下文的停止状态为早期 GTK 测试记录。
+
+Electron 控制中心显示通过不等于 Android 画面问题已修复。此轮未验收 Android
+首次向导/应用的图形交互，也未嵌入 Android 画面或迁移 Helper 的全部功能。
+在 VM 发现首页 CSS filter 阴影有绘制噪点，已去掉该效果；这不是对 Android
+软件渲染故障的修复。最终安装包为 `waydroid-desktop_0.2.0_loong64.deb`；
+正常运行不启用调试端口。测试时的临时 CDP 端口仅绑定 VM loopback，通过 SSH 转发，
+结束后关闭调试实例与转发，重新启动普通实例。原生渲染进程验证 `NoNewPrivs=1`、
+`Seccomp=2`，命令行没有 `--no-sandbox`。
+
+## 0.1 安装与 GTK 验证
 
 - 构建架构无关的桌面 `.deb` 和固定源码提交的适配版 Waydroid `.deb`。
 - 在 Debian 从缺少 GTK、LXC、Waydroid 的环境开始安装；程序自动安装容器、

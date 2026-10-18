@@ -1,28 +1,50 @@
 # Waydroid Desktop
 
-LoongArch64 Android 桌面应用与安装器的开发预览。独立于 Android 源码集成仓库，
-使用 Python 3、GTK4/libadwaita 和发行版原生软件包。项目暂用此名，尚未发布远程仓库。
+LoongArch64 Android 桌面应用与安装器的开发预览。独立于 Android 源码集成仓库。
+0.2 使用 **Electron + React** 提供统一工作台，复用 Python 安装和运行后端；
+保留 GTK4/libadwaita 前端。项目暂用此名，尚未发布远程仓库。
 
 当前范围：Debian（首先验证 forky/loong64）首次安装、环境检查、安装日志、
-用户会话启动/停止、Android 启动状态、应用列表和多窗口切换。
+用户会话启动/停止、真实 Android 启动状态、应用图标/搜索/启动、APK 提交安装、
+确认卸载、窗口模式/完整桌面分辨率/光标设置、浅深色主题、诊断日志导出。
+Android 画面仍由独立 Wayland 窗口显示，未嵌入 Electron；Helper 的按键映射、
+共享目录和应用 GPU 兼容配置尚未迁移。初版没有多实例、CPU/内存配额或在线更新。
+当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
+Android 侧修复后验证。软件渲染下的 Android 交互画面也尚未通过验收。
 Arch、AOSC 的自动安装适配尚未开放；不能据此宣称跨发行版验证完成。
 实际验证与内核兼容性发现见 [验证记录](docs/VALIDATION.md)。
 
 ## 构建与安装
 
-在开发机准备 Python >= 3.12、git、make、dpkg-deb，以及本项目和适配版 Waydroid 源码：
+在开发机准备 Python >= 3.12、Node.js >= 22.12、git、make、curl、dpkg-deb，
+以及本项目和适配版 Waydroid 源码。前端静态资源可以在 x86_64 上构建，
+目标机器不需要 Node/npm 开发工具：
 
 ```sh
-python3 scripts/build-deb.py --waydroid-source ../waydroid
-# 在 Debian 目标机器执行（安装桌面程序及 GTK 依赖）：
+npm ci
+mkdir -p build/electron
+curl -fL --retry 2 -o build/electron/electron-v43.7.7-linux-loong64.zip \
+    https://github.com/darkyzhou/electron-loong64/releases/download/v43.7.7/electron-v43.7.7-linux-loong64.zip
+python3 scripts/build-deb.py --waydroid-source ../waydroid \
+    --electron-zip build/electron/electron-v43.7.7-linux-loong64.zip
+# 在 Debian loong64 目标机器执行：
 ./install.sh
 # 普通桌面用户运行，不使用 sudo：
 waydroid-desktop
 ```
 
-生成 `dist/waydroid-desktop_0.1.0_all.deb`，内含固定提交的 Waydroid 宿主包。
-`all` 表示宿主程序为 Python；Android 镜像严格限定 LoongArch64。
-也可以直接用 `sudo apt install ./dist/waydroid-desktop_0.1.0_all.deb` 安装。
+生成 `dist/waydroid-desktop_0.2.0_loong64.deb`，包含 Electron 运行库、前端资源和
+固定提交的 Waydroid 宿主包。Electron 来自
+[darkyzhou/electron-loong64](https://github.com/darkyzhou/electron-loong64/releases/tag/v43.7.7)
+社区构建，非 Electron 官方 LoongArch 二进制；版本、URL 和 SHA-256 固定在
+`data/electron.json`，打包前强制校验。该运行库要求 New-World LoongArch、
+glibc >= 2.38 和 LSX；跨发行版还需要验证共享库与 Chromium 沙箱支持。
+不添加 `--no-sandbox` 或安装 setuid Chromium 助手。
+
+省略 `--electron-zip` 可构建 `waydroid-desktop_0.2.0_all.deb` 原生 GTK 版本。
+`all` 仅表示 Python 前端不含本机二进制；Android 镜像仍严格限定 LoongArch64。
+安装完整版本后可用 `waydroid-desktop --gtk` 打开原生前端；
+`waydroid-desktop --software-ui` 仅关闭 Electron 的 GPU 加速，不改变 Android 渲染配置。
 安装器在用户明确点击安装后，通过 polkit 授权安装容器、网络、Mesa/Weston、
 音频依赖和适配版 Waydroid，下载配套镜像并初始化服务。
 
@@ -33,6 +55,13 @@ waydroid-desktop status  # 查询用户会话、容器和 Android 启动状态
 # 无图形环境的管理员也可安装；测试虚拟机选择软件渲染：
 sudo /usr/libexec/waydroid-desktop-helper install --software
 PYTHONPATH=src python3 -m unittest discover -s tests -v
+npm test
+npm run build
+# 本机有图形会话及 Electron 系统库时，运行真实前端测试：
+# 若 npm 没有执行 Electron 下载脚本，先运行 node node_modules/electron/install.js
+npm run test:ui
+# 开发启动（不要设置 ELECTRON_RUN_AS_NODE）：
+npm start
 ```
 
 支持正在运行的 systemd、4 KiB 页面、Binder IPC、namespaces、cgroups、seccomp filter。
@@ -52,8 +81,18 @@ Wayland 桌面复用现有显示；X11 启动路径使用用户权限运行嵌�
 - `distributions.py`：发行版依赖和包管理器策略；按明确的 ID 适配，不把 ID_LIKE 当作兼容保证。
 - `installer.py`：固定的特权操作，系统包、镜像 SHA-256、初始化、安装日志与锁。
 - `runtime.py`：普通用户会话、Weston、应用和属性操作。
-- `app.py`：GTK 主线程只更新界面；任务在工作线程执行，特权操作独立进程。
+- `settings.py`：限定显示属性，校验数值，保存后读回，失败时尝试恢复并报告结果。
+- `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
+- `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。
+- `ui/`：React 工作台、应用中心、设置、安装与诊断页面，无远程页面、字体或 CDN。
+- `app.py`：保留的 GTK 前端；耗时任务在工作线程执行，特权操作独立进程。
 - `data/release.json`：随系统软件包安装的 root 所有清单；初版没有远程动态清单。
+
+Electron 渲染进程开启 sandbox、contextIsolation，禁用 Node integration，
+只加载限定的本地自定义协议资源，拒绝新窗口、外部导航、网页权限和下载。
+前端不接受任意 shell 命令；系统安装仍由既有 polkit 固定助手执行。
+设置读取失败不会伪装成默认值。APK 安装接口为异步提交，界面不会仅凭退出码 0
+声称安装完成；卸载会复查应用列表，失败时保留错误信息。
 
 两张镜像的压缩文件和原始内容都通过校验后，才以目录重命名发布。
 失败不删除 Android 用户数据，不覆盖已有镜像；包管理器安装的依赖不自动回滚。
