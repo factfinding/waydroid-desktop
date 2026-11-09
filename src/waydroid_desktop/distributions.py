@@ -10,7 +10,7 @@ class Debian:
         "lxc", "python3-gbinder", "python3-gi", "gir1.2-gtk-3.0", "python3-dbus",
         "dbus", "polkitd", "iptables", "dnsmasq-base", "iproute2", "kmod",
         "ca-certificates", "zstd", "curl", "weston", "libegl1", "libgl1-mesa-dri",
-        "pipewire-pulse",
+        "pipewire-pulse", "sway", "wayvnc",
     )
 
     def dependency_commands(self, runtime_package):

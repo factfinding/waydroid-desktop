@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 installer_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-installer_package=${1:-"$installer_dir/dist/waydroid-desktop_0.2.0_loong64.deb"}
+installer_package=${1:-"$installer_dir/dist/waydroid-desktop_0.3.0_loong64.deb"}
 installer_package=$(realpath -- "$installer_package")
 if [ ! -f "$installer_package" ]; then
     echo "未找到安装包，请先运行 scripts/build-deb.py。" >&2

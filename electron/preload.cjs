@@ -12,6 +12,19 @@ contextBridge.exposeInMainWorld(
     saveSettings: (values) =>
       ipcRenderer.invoke("desktop:call", "save-settings", values),
     start: () => ipcRenderer.invoke("desktop:call", "start", {}),
+    startTabs: () => ipcRenderer.invoke("desktop:call", "tabs-start", {}),
+    tabs: () => ipcRenderer.invoke("desktop:call", "tabs-state", {}),
+    focusTab: (id) => ipcRenderer.invoke("desktop:call", "tabs-focus", { id }),
+    closeTab: (id) => ipcRenderer.invoke("desktop:call", "tabs-close", { id }),
+    videoOpen: () => ipcRenderer.invoke("desktop:video-open"),
+    videoSend: (id, data) => ipcRenderer.send("desktop:video-data", id, data),
+    videoReady: (id) => ipcRenderer.send("desktop:video-ready", id),
+    videoClose: (id) => ipcRenderer.send("desktop:video-close", id),
+    onVideo: (callback) => {
+      const listener = (_event, value) => callback(value);
+      ipcRenderer.on("desktop:video", listener);
+      return () => ipcRenderer.removeListener("desktop:video", listener);
+    },
     stop: () => ipcRenderer.invoke("desktop:call", "stop", {}),
     install: (software) =>
       ipcRenderer.invoke("desktop:call", "install", {

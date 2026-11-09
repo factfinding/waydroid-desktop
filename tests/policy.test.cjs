@@ -32,6 +32,10 @@ test("IPC rejects other frames and origins", () => {
 test("no generic command or shell is callable", () => {
   for (const method of ["shell", "exec", "open-url", "__proto__"])
     assert.throws(() => validate(method, {}));
+  for (const method of ["tabs-video", "shutdown"])
+    assert.throws(() => validate(method, {}));
+  for (const id of [true, "1] exec id", -1, 0, 2 ** 54])
+    assert.throws(() => validate("tabs-focus", { id }));
   for (const name of ["-h", "com.app;id", "../secret", null, 13])
     assert.throws(() => validate("launch", { package: name }));
   assert.doesNotThrow(() =>

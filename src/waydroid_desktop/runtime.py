@@ -19,7 +19,7 @@ def parse_status(text):
             key, value = line.split(":", 1)
             fields[key.strip()] = value.strip()
     return dict(session=fields.get("Session", "UNKNOWN"), container=fields.get("Container", "UNKNOWN"),
-                ip=fields.get("IP address", "—"))
+                ip=fields.get("IP address", "—"), display=fields.get("Wayland display"))
 
 
 def bridge_address(text):
@@ -76,10 +76,15 @@ def applications():
     return parse_apps(text)
 
 
-def user_command(args, timeout=30):
+def user_command(args, timeout=30, env=None):
     if os.geteuid() == 0:
         raise RuntimeError("请以桌面用户运行，不能以 root 启动 Android 图形会话")
-    code, text = command(["waydroid", *args], timeout=timeout)
+    if env is None:
+        code, text = command(["waydroid", *args], timeout=timeout)
+    else:
+        result = subprocess.run(["waydroid", *args], timeout=timeout, env=env,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        code, text = result.returncode, result.stdout.strip()
     if code:
         raise RuntimeError(text)
     return text
@@ -99,6 +104,8 @@ class Session:
                                     stdin=subprocess.DEVNULL, start_new_session=True)
 
     def ensure_display(self):
+        if self.env.get("WAYDROID_DESKTOP_PRIVATE_DISPLAY") == "1":
+            return
         if wayland_available():
             return
         if not os.environ.get("DISPLAY") or not os.environ.get("XDG_RUNTIME_DIR"):
@@ -158,7 +165,7 @@ class Session:
     def launch(self, package):
         if not re.fullmatch(r"[A-Za-z0-9_.]+", package):
             raise ValueError("无效的 Android 包名")
-        user_command(["app", "launch", package])
+        user_command(["app", "launch", package], env=self.env)
 
     def set_seamless(self, enabled):
         value = "true" if enabled else "false"

@@ -15,7 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "1dd74506aa85ac0a8dab72c985b3e35b83b5efb5"
 RUNTIME_VERSION = "1.6.3+la64.20261018.1"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def run(args, **kwargs):
@@ -127,6 +127,13 @@ def main():
             for package in ("react", "react-dom", "scheduler", "lucide-react"):
                 source_license = ROOT / "node_modules" / package / "LICENSE"
                 copy(source_license, share / "doc/waydroid-desktop/licenses" / (package + ".txt"))
+            # Include the unmodified MPL-covered source and all bundled dependency
+            # notices alongside the built noVNC client, also usable offline.
+            novnc = ROOT / "node_modules/@novnc/novnc"
+            source_archive = share / "doc/waydroid-desktop/novnc-1.7.0-source.tar.gz"
+            with tarfile.open(source_archive, "w:gz") as stream:
+                stream.add(novnc, arcname="novnc-1.7.0")
+            dependencies += ", sway, wayvnc (>= 0.9)"
             dependencies += ", libc6 (>= 2.38), libnss3, libnspr4, libatk1.0-0t64, libatk-bridge2.0-0t64, libcups2t64, libdrm2, libxkbcommon0, libxcomposite1, libxdamage1, libxfixes3, libxrandr2, libgbm1, libasound2t64, libgtk-3-0t64"
             arch = "loong64"
         metadata(app, "waydroid-desktop", VERSION, dependencies,

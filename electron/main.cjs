@@ -9,6 +9,7 @@ const {
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { Backend } = require("./backend.cjs");
+const { registerVideo } = require("./video.cjs");
 const { READS, trustedFrame, assetPath, validate } = require("./policy.cjs");
 
 if (process.getuid?.() === 0) {
@@ -33,6 +34,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 let window,
   backend,
+  closing = false,
+  stopped = false,
   working = false;
 const root = path.resolve(__dirname, "..");
 const uiRoot = path.join(root, "build/ui");
@@ -107,15 +110,41 @@ else {
         event.preventDefault(),
       );
       window.on("close", (event) => {
+        if (stopped) return;
+        event.preventDefault();
+        if (closing) return;
         if (working) {
-          event.preventDefault();
           progress({
             event: "notice",
             message: "任务正在进行，请完成后再关闭窗口",
           });
+          return;
         }
+        closing = true;
+        working = true;
+        progress({
+          event: "notice",
+          message: "正在结束页签中的 Android 会话…",
+        });
+        backend
+          .request("shutdown")
+          .then(() => {
+            stopped = true;
+            window.close();
+          })
+          .catch((error) => {
+            progress({
+              event: "notice",
+              message: "停止会话失败：" + error.message,
+            });
+          })
+          .finally(() => {
+            closing = false;
+            working = false;
+          });
       });
       backend = new Backend(root, progress);
+      registerVideo(ipcMain, window, backend);
       ipcMain.handle("desktop:call", async (event, method, params) => {
         if (!trustedFrame(event.senderFrame, window))
           throw new Error("无效请求来源");

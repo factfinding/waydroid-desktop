@@ -13,15 +13,19 @@ const METHODS = new Set([
   "remove",
   "install-apk",
   "export-logs",
+  "tabs-start",
+  "tabs-state",
+  "tabs-focus",
+  "tabs-close",
 ]);
-const READS = new Set(["snapshot", "apps", "settings", "logs"]);
+const READS = new Set(["snapshot", "apps", "settings", "logs", "tabs-state"]);
 
 function trustedFrame(frame, window) {
   return Boolean(
     frame &&
-      window &&
-      frame === window.webContents.mainFrame &&
-      frame.url === "waydroid://app/index.html",
+    window &&
+    frame === window.webContents.mainFrame &&
+    frame.url === "waydroid://app/index.html",
   );
 }
 
@@ -50,6 +54,11 @@ function validate(method, params) {
   )
     throw new Error("无效操作");
   if (JSON.stringify(params).length > 16000) throw new Error("请求过长");
+  if (
+    ["tabs-focus", "tabs-close"].includes(method) &&
+    (!Number.isSafeInteger(params.id) || params.id < 1)
+  )
+    throw new Error("无效窗口编号");
   if (
     ["launch", "remove"].includes(method) &&
     (typeof params.package !== "string" ||

@@ -4,6 +4,78 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
+## 0.3 内嵌 Android 页签
+
+显示链路为 Android → 私有 headless Sway → WayVNC Unix socket → Electron IPC
+→ noVNC canvas。它传送真实画面和输入，固定 1280×800、最高 30 fps，当前有像素
+复制成本；尚未验证 DMA-BUF 零拷贝、高帧率游戏或真实 GPU 宿主。
+每个应用一个页签，同一应用多任务用“应用窗口”选择；软键盘作为当前应用的辅助
+窗口处理。切到完整 Android 桌面会重建原生窗口，应用页签在本次会话内保留，
+再次选择时聚焦现有窗口或重新调用包的启动入口。不是多个独立 Android 实例。
+
+- Python **63 项**在开发机与 Debian loong64 均通过，覆盖私有会话归属、窗口参数、
+  辅助窗口归属、桌面切换后等待/重试/聚焦应用和停止失败后的重试；管道断开也执行会话回收。
+- Node **4 项**通过，包含真实 Unix socket 的画面背压、输入往返、超长输入拒绝，
+  以及不可信 frame 不能连接和不能指定任意 socket/命令的边界。
+- 本机与 Debian loong64 实际 Electron/Python bridge 界面冒烟测试通过，包括
+  导航、搜索、主题持久化和诊断；测试 APK 清理后刷新确认原有 14 个应用。
+- 原生 VM 的 `tabs-smoke.cjs` 连续通过：Canvas 与 RGB565 SurfaceView 的实际
+  像素、鼠标定位、键盘文本、两个任务的画面/输入状态切换、完整 Android 画面与
+  应用页签恢复、关闭页签且保留 APK。首次配置未完成，启动器 HOME 断言明确跳过。
+  “返回”键能收起已展开的软键盘；关闭时重新查询窗口，并丢弃旧轮询结果，避免
+  Android 重建窗口后留下过期页签。最终 framework PID `255/455` 不变，crash
+  buffer 为空。测试结束已卸载私有 probe，原有应用与用户数据保留。
+- `tabs-workflow-smoke.cjs` 在最终 HWC 上连续通过：计算器/文件启动、切换、
+  完整 Android 画面、应用恢复、关闭文件页签且 APK 保留；framework PID
+  `255/455` 全程不变、renderer 无异常，页面导航始终只有一个视频/输入连接。
+  测试机 `device_provisioned=0`、`user_setup_complete=0`，因此启动器 HOME 和
+  设置首页验收明确跳过：`SettingsHomepageActivity` 日志确认未配置时主动退出。
+  未完成向导或修改配置标记。选中页签请求内部全屏，避免其他应用窗口露在后面；
+  弹窗/输入法出现时允许退出内部全屏。Android 尺寸更新有过渡延迟，部分应用仍
+  保留自身标题栏，尚未达到所有场景尺寸无缝切换的产品效果。
+- 关闭主窗口后验证 Android LXC 为 STOPPED，私有 Sway/WayVNC 与运行目录均回收。
+  不清空 Android 数据；不接管外部已在运行的 Waydroid 会话。
+
+**本次 VM 不再是只含公开 v0.2.3 镜像的环境。** 先备份后部署了 2026-10-10
+Seamless 的十个配套组件（framework/SystemUI/task service/HWC/接口库/VINTF），
+随后修复软件渲染下 RGB565 的 SHM 格式问题。旧实现会发送无效 Wayland 格式，
+导致 HWC SIGABRT 和 framework 重启；四项像素转换测试覆盖所有 65,536 种 RGB565
+值、行填充、色彩通道与非法尺寸。`hwcomposer.waydroid` 模块构建通过。
+任务恢复又暴露 viewport 裁剪超出缓冲区的独立协议错误，新增修复按实际缓冲区
+范围量化裁剪边缘，避免小数区域被强行扩大到一像素；空/非法区域暂时隐藏。
+三项边界测试与模块构建通过。
+随后原生 GDB 抓到计算器启动时的另一处越界：实际 921×54、200,704 字节的
+标题栏缓冲区，被图层序号关联的旁路元数据描述为 921×576。默认 gralloc 现从
+实际缓冲区句柄读取尺寸/格式/步幅，并在复制前检查分配范围；其他 gralloc 路径
+保持原有处理。新增回归覆盖此尺寸错配和拒绝复制时不改写目标内存。
+最终五项像素测试、三项裁剪测试与 HWC 模块构建通过；候选 SHA-256 为
+`e419d1f2e0fac39aebf20c5a11fad1652b7a6fec42795adc3dd6137cf3777eb6`。
+`hwc-gdb.txt`、`hwc-gdb-handle.txt` 保留了实际 SIGSEGV 与缓冲区证据。
+
+**仍需跟踪的稳定性问题：** 12:37 的连续重跑中，Android `system_server` 先出现
+pre-watchdog，随后在信号 3 的栈转储期间报告 `recursed signal handler call` 并
+SIGABRT。该问题尚未证明修复；保留 `server-restart-all.txt` 等日志。
+前端导航现保持同一个视频连接，避免反复热插拔虚拟输入设备；这不是消除
+system_server 故障的证明。因此本版本仍为实验原型，不能按稳定产品发布。
+
+配套 Android 源码补丁保存在集成仓库 `features/seamless-a16/follow-ups/`；
+VM 原组件与覆盖状态保存在 `/var/lib/waydroid/deploy-backups/20261018-tabs-seamless`，
+HWC 三次更新另有 `20261018-tabs-shm`、`20261018-tabs-viewport` 与
+`20261018-tabs-metadata` 备份。
+停止 Android/LXC 后才能回滚。
+未修改物理 AOSC 宿主的 Android、数据或运行配置。
+独立应用页签开启 `persist.waydroid.multi_windows=true`，其余显示属性保留。
+未替用户完成首次向导、登录或接受 Google 条款。
+
+桌面包版本为 `0.3.0`，增加 Sway/WayVNC 依赖和随包 noVNC MPL 源码/许可证。
+它尚未捆绑这些新的 Android 组件，安装器仍固定旧公开镜像，因此属于开发预览，
+发布完整一键安装还需要先生成和验证新的配套镜像。
+原生交互测试脚本为 `scripts/tabs-smoke.cjs`（私有 Seamless probe APK）和
+`scripts/tabs-workflow-smoke.cjs`（普通应用）；需要测试 VM 和临时 loopback CDP 转发；证据在 `logs/waydroid-desktop-tabs-20261018/`，截图在
+`build/screenshots/tabs/`。下文 0.1/0.2 的图形限制属于当时使用旧镜像的历史结果。
+本轮输入验证为鼠标和英文键盘文本；中文输入法、宿主剪贴板、触控、复杂弹窗、
+旋转与高帧率游戏尚未验收，部分应用仍会显示 Android 自身的标题栏。
+
 ## 0.2 Electron / React 界面
 
 - 打包 Electron **43.7.7** 社区 LoongArch 构建，固定归档 SHA-256；
