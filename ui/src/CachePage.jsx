@@ -1,0 +1,444 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  CircleHelp,
+  Cpu,
+  Database,
+  Grid2X2,
+  HardDrive,
+  ListFilter,
+  LoaderCircle,
+  Pause,
+  Play,
+  Power,
+  RefreshCw,
+  Search,
+  TriangleAlert,
+  X,
+  Zap,
+} from "lucide-react";
+
+export function formatBytes(value) {
+  if (!value) return "0 B";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let index = 0;
+  let amount = value;
+  while (amount >= 1024 && index < units.length - 1) {
+    amount /= 1024;
+    index++;
+  }
+  return `${amount >= 100 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
+}
+
+const basename = (path) => String(path || "").split("/").pop();
+
+// One row per package: AOT state from the broker, JIT sizes measured by root
+// inside the container, names and icons from the launcher list.
+export function cacheRows(status, apps) {
+  const names = new Map((apps || []).map((app) => [app.package, app]));
+  const jit = status?.jit || {};
+  const rows = new Map();
+  for (const entry of status?.aot?.apps || []) {
+    rows.set(entry.package, { ...entry, jit: jit[entry.package] || null });
+  }
+  for (const [name, size] of Object.entries(jit)) {
+    if (!rows.has(name))
+      rows.set(name, {
+        package: name,
+        policy: "default",
+        compile: status?.aot?.mode === "all",
+        sources: 0,
+        jobs: 0,
+        published: 0,
+        bytes: 0,
+        queued: 0,
+        failed: 0,
+        no_entry: 0,
+        private_bytes: 0,
+        failures: [],
+        jit: size,
+      });
+  }
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      app: names.get(row.package),
+      total: row.bytes + row.private_bytes + (row.jit?.bytes || 0),
+    }))
+    .sort((a, b) => b.total - a.total || a.package.localeCompare(b.package));
+}
+
+function Segmented({ value, options, disabled, onChange, label }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(([key, title]) => (
+        <button
+          key={key}
+          role="radio"
+          aria-checked={value === key}
+          className={value === key ? "selected" : ""}
+          disabled={disabled}
+          onClick={() => value !== key && onChange(key)}
+        >
+          {title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function CachePage({
+  api,
+  boot,
+  busy,
+  job,
+  apps,
+  Button,
+  Empty,
+  AppIcon,
+  errorText,
+  canStart,
+  onStart,
+  runtimeDescription,
+}) {
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [onlyRelevant, setOnlyRelevant] = useState(true);
+  const loading = useRef(false);
+
+  const load = useCallback(async () => {
+    if (!api || loading.current) return;
+    loading.current = true;
+    try {
+      setStatus(await api.cacheStatus());
+      setError("");
+    } catch (failure) {
+      const text = errorText(failure);
+      // A running mutation holds the bridge; the next poll catches up.
+      if (!/请等待当前任务完成/.test(text)) setError(text);
+    } finally {
+      loading.current = false;
+    }
+  }, [api, errorText]);
+
+  useEffect(() => {
+    if (!boot) {
+      setStatus(null);
+      return;
+    }
+    load();
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
+  }, [boot, load]);
+
+  const act = (title, params, success) =>
+    job(title, async () => {
+      let result;
+      try {
+        result = await api.cache(params);
+      } catch (failure) {
+        // Clearing a JIT cache needs a stopped application; ask once more.
+        if (params.action === "clear" && /is running/.test(errorText(failure)))
+          result = await api.cache({ ...params, stop: true });
+        else throw failure;
+      }
+      if (result?.canceled) return result;
+      await load();
+      return { message: success };
+    });
+
+  const aot = status?.aot;
+  const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
+  const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
+  const visible = rows.filter(
+    (row) =>
+      (!onlyRelevant || row.jobs || row.total || row.policy !== "default") &&
+      `${row.app?.name || ""} ${row.package}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  const disabled = Boolean(busy) || !aot;
+
+  if (!boot)
+    return (
+      <div className="panel">
+        <Empty icon={Power} title="先启动 Android" detail={runtimeDescription}>
+          <Button kind="primary" icon={Play} disabled={!canStart} onClick={onStart}>
+            打开 Android 桌面
+          </Button>
+        </Empty>
+      </div>
+    );
+
+  return (
+    <>
+      {error && (
+        <div className="inline-notice warning">
+          <TriangleAlert size={17} /> {error}
+        </div>
+      )}
+      <section className="panel settings-panel">
+        <div className="panel-heading">
+          <div>
+            <h2>
+              <Database size={19} /> 预编译策略
+            </h2>
+            <p>
+              ARM 应用的代码会被提前翻译成本机代码（AOT），减少首次运行的卡顿。
+              更换翻译库后，缓存会按这里的策略重新编译。
+            </p>
+          </div>
+          <Button
+            icon={aot?.paused ? Play : Pause}
+            disabled={disabled}
+            onClick={() =>
+              act(
+                aot?.paused ? "继续预编译" : "暂停预编译",
+                { action: aot?.paused ? "resume" : "pause" },
+                aot?.paused ? "预编译已继续" : "预编译已暂停，正在运行的编译已停止",
+              )
+            }
+          >
+            {aot?.paused ? "继续编译" : "暂停编译"}
+          </Button>
+        </div>
+        <fieldset disabled={disabled}>
+          <div className="mode-grid">
+            {[
+              ["all", Grid2X2, "全部应用", "安装的所有 ARM 应用都在空闲时预编译；可单独关闭某个应用。"],
+              ["selected", Zap, "只编译选中的应用", "只预编译标记为“开”的应用，节省时间和磁盘；其他应用照常用 JIT 运行。"],
+            ].map(([key, Icon, title, detail]) => (
+              <button
+                key={key}
+                className={`mode-card compact ${aot?.mode === key ? "selected" : ""}`}
+                aria-pressed={aot?.mode === key}
+                onClick={() =>
+                  aot?.mode !== key &&
+                  act("切换预编译范围", { action: "mode", mode: key }, "预编译范围已更新")
+                }
+              >
+                <div className="mode-title">
+                  <strong>
+                    <Icon size={16} /> {title}
+                  </strong>
+                  <span className="radio-indicator">
+                    {aot?.mode === key && <Check size={12} />}
+                  </span>
+                </div>
+                <p>{detail}</p>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="stats-grid cache-stats">
+          <div className="stat-card">
+            <span className="stat-icon">
+              <Database size={21} />
+            </span>
+            <div>
+              <span>AOT 预编译缓存</span>
+              <strong>
+                {aot ? `${formatBytes(aot.store.bytes + aot.store.private_bytes)} · ${aot.store.artifacts} 个产物` : "读取中"}
+              </strong>
+            </div>
+          </div>
+          <div className="stat-card">
+            <span className="stat-icon">
+              <Cpu size={21} />
+            </span>
+            <div>
+              <span>JIT 持久缓存</span>
+              <strong>{status ? (status.jit ? formatBytes(jitTotal) : "无法读取") : "读取中"}</strong>
+            </div>
+          </div>
+          <div className="stat-card">
+            <span className="stat-icon">
+              <HardDrive size={21} />
+            </span>
+            <div>
+              <span>Android 数据分区剩余</span>
+              <strong>{aot ? formatBytes(aot.store.free) : "读取中"}</strong>
+            </div>
+          </div>
+        </div>
+        <div className="cache-activity">
+          {!aot ? (
+            <span>
+              <LoaderCircle size={15} className="spin" /> 正在读取翻译缓存状态
+            </span>
+          ) : aot.paused ? (
+            <span>
+              <Pause size={15} /> 预编译已暂停。排队任务会在继续后开始。
+            </span>
+          ) : aot.active ? (
+            <span title={aot.active.path}>
+              <LoaderCircle size={15} className="spin" /> 正在编译{" "}
+              <strong>{aot.active.packages.join("、") || basename(aot.active.path)}</strong>{" "}
+              的 {basename(aot.active.path)}
+              {aot.active.rebuild ? "（重新编译）" : ""} · CPU {aot.active.cpu}/{aot.active.budget} 秒
+            </span>
+          ) : (
+            <span>
+              <Check size={15} /> 没有正在运行的系统预编译。
+            </span>
+          )}
+          {aot && (
+            <span className="cache-queue">
+              待编译 {aot.queue.priority + aot.queue.jobs} 个
+              {aot.queue.priority ? `（优先 ${aot.queue.priority}）` : ""}
+              {aot.queue.retries ? `，待重试 ${aot.queue.retries}` : ""}
+              {aot.private_active ? `；应用私有编译：${aot.private_active.packages.join("、") || aot.private_active.uid}` : ""}
+            </span>
+          )}
+        </div>
+      </section>
+
+      <div className="apps-toolbar">
+        <label className="search">
+          <Search size={18} />
+          <input
+            placeholder="搜索应用名称或包名"
+            aria-label="搜索应用"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
+            <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch("")}>
+              <X size={14} />
+            </button>
+          )}
+        </label>
+        <Button
+          icon={ListFilter}
+          aria-pressed={onlyRelevant}
+          onClick={() => setOnlyRelevant(!onlyRelevant)}
+        >
+          {onlyRelevant ? "只看有缓存的应用" : "显示全部应用"}
+        </Button>
+        <Button icon={RefreshCw} disabled={Boolean(busy)} onClick={load}>
+          刷新
+        </Button>
+      </div>
+      <div className="section-heading">
+        <h2>
+          应用缓存 <span className="count">{status ? visible.length : "—"}</span>
+        </h2>
+        <span className="section-caption">按占用空间排序</span>
+      </div>
+      {!status ? (
+        <div className="panel">
+          <Empty icon={LoaderCircle} title="正在读取" detail="首次读取需要统计所有应用的缓存。" />
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="panel">
+          <Empty icon={Search} title="没有匹配的应用" detail="试试其他名称，或显示全部应用。" />
+        </div>
+      ) : (
+        <div className="panel cache-table">
+          {visible.map((row) => {
+            const named = !row.package.startsWith("uid:");
+            const reasons = row.failures.map((f) => `${basename(f.path)}：${f.reason}`).join("\n");
+            return (
+              <div className="cache-row" key={row.package}>
+                <div className="cache-app">
+                  <AppIcon app={row.app || { package: row.package, name: row.package }} />
+                  <div>
+                    <strong title={row.app?.name || row.package}>{row.app?.name || row.package}</strong>
+                    <span title={row.package}>{row.package}</span>
+                  </div>
+                </div>
+                <div className="cache-cell">
+                  <span className="cache-label">预编译</span>
+                  <Segmented
+                    label={`${row.package} 的预编译设置`}
+                    value={row.policy}
+                    disabled={disabled || !named}
+                    options={[
+                      ["default", "跟随"],
+                      ["on", "优先"],
+                      ["off", "关闭"],
+                    ]}
+                    onChange={(policy) =>
+                      act(
+                        "修改应用预编译设置",
+                        { action: "app", package: row.package, policy },
+                        policy === "on"
+                          ? "已设为优先预编译"
+                          : policy === "off"
+                            ? "已关闭预编译；已有缓存仍会使用，可在右侧清理"
+                            : "已恢复跟随全局设置",
+                      )
+                    }
+                  />
+                </div>
+                <div className="cache-cell">
+                  <span className="cache-label">AOT</span>
+                  <strong>
+                    {row.jobs ? `${row.published}/${row.jobs}` : "—"}{" "}
+                    <small>{formatBytes(row.bytes + row.private_bytes)}</small>
+                  </strong>
+                  <span className="cache-flags">
+                    {row.queued > 0 && <span className="badge">排队 {row.queued}</span>}
+                    {row.failed > 0 && (
+                      <span className="badge amber" title={reasons}>
+                        失败 {row.failed}
+                      </span>
+                    )}
+                    {row.no_entry > 0 && (
+                      <span className="badge" title={`没有可静态发现的函数入口，运行时使用 JIT：\n${reasons}`}>
+                        无入口 {row.no_entry}
+                      </span>
+                    )}
+                    {!row.compile && row.jobs > 0 && <span className="badge">未启用</span>}
+                  </span>
+                </div>
+                <div className="cache-cell">
+                  <span className="cache-label">JIT</span>
+                  <strong>{row.jit ? formatBytes(row.jit.bytes) : "—"}</strong>
+                </div>
+                <div className="cache-actions">
+                  <Button
+                    disabled={disabled || !named || !row.jobs}
+                    title="删除并按优先级重新预编译"
+                    onClick={() =>
+                      act(
+                        `重新编译 ${row.app?.name || row.package}`,
+                        { action: "rebuild", package: row.package },
+                        "已删除旧缓存并排到最前重新编译",
+                      )
+                    }
+                  >
+                    重新编译
+                  </Button>
+                  <select
+                    aria-label={`清理 ${row.package} 的缓存`}
+                    disabled={disabled || !named || !row.total}
+                    value=""
+                    onChange={(e) =>
+                      e.target.value &&
+                      act(
+                        `清理 ${row.app?.name || row.package} 的缓存`,
+                        { action: "clear", package: row.package, scope: e.target.value },
+                        "缓存已清理",
+                      )
+                    }
+                  >
+                    <option value="">清理…</option>
+                    <option value="aot">AOT 预编译</option>
+                    <option value="jit">JIT 缓存</option>
+                    <option value="all">全部</option>
+                  </select>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="subtle-note">
+        <CircleHelp size={15} /> “优先”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
+        清理 JIT 缓存需要先停止应用。查看状态无需密码，修改需要管理员授权。
+      </div>
+    </>
+  );
+}

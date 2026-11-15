@@ -206,15 +206,20 @@ def install(software=False):
     if USER_DATA.exists() and any(USER_DATA.iterdir()):
         raise RuntimeError("发现已有 Android 数据但缺少配置，初版不会自动重新初始化；请先恢复原配置")
     manifest = validate_manifest(json.loads(trusted_path(DATA / "release.json").read_text()))
-    runtime = trusted_path(DATA / "waydroid-runtime.deb")
-    expected = (DATA / "waydroid-runtime.sha256").read_text().strip()
-    if digest(runtime) != expected:
-        raise RuntimeError("适配版 Waydroid 安装包校验失败，请重新安装桌面程序")
-    emit("step", "安装容器、网络和图形组件", progress=0.1)
     adapter = distributions.for_system(report["distro"])
     if adapter is None:
         raise RuntimeError("当前发行版尚未提供安装适配")
+    runtime = DATA / adapter.runtime
+    if not runtime.exists():
+        raise RuntimeError(f"这个安装包不含 {adapter.title} 的适配版 Waydroid，请安装对应发行版的桌面程序包")
+    trusted_path(runtime)
+    expected = (DATA / (runtime.stem + ".sha256")).read_text().strip()
+    if digest(runtime) != expected:
+        raise RuntimeError("适配版 Waydroid 安装包校验失败，请重新安装桌面程序")
+    emit("step", "安装容器、网络和图形组件", progress=0.1)
     for args in adapter.dependency_commands(runtime):
+        run(args)
+    for args in adapter.post_install_commands():
         run(args)
     code, linked = doctor.command(["ldd", "/usr/bin/lxc-start"])
     if code or "libseccomp" not in linked:

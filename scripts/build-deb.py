@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build architecture-independent frontend and a pinned LoongArch Waydroid fork."""
+"""Build the desktop package and bundle a pinned LoongArch Waydroid runtime.
+
+Debian: the runtime .deb is built here from the pinned fork.
+AOSC OS: the runtime is the ABBS build of the same fork (AOSC dependency names,
+nftables), passed with --runtime-deb; AOSC's dpkg architecture is loongarch64.
+"""
 
 import argparse
 import hashlib
@@ -16,6 +21,24 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "1dd74506aa85ac0a8dab72c985b3e35b83b5efb5"
 RUNTIME_VERSION = "1.6.3+la64.20261018.1"
 VERSION = "0.3.0"
+DISTROS = {
+    "debian": dict(
+        runtime="waydroid-runtime.deb",
+        arch="loong64",
+        depends="python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, pkexec, polkitd, kmod, "
+                "fonts-noto-cjk, at-spi2-core",
+        electron_depends="sway, wayvnc (>= 0.9), libc6 (>= 2.38), libnss3, libnspr4, libatk1.0-0t64, "
+                         "libatk-bridge2.0-0t64, libcups2t64, libdrm2, libxkbcommon0, libxcomposite1, "
+                         "libxdamage1, libxfixes3, libxrandr2, libgbm1, libasound2t64, libgtk-3-0t64"),
+    # AOSC package names; its dpkg architecture is loongarch64, not loong64.
+    "aosc": dict(
+        runtime="waydroid-runtime-aosc.deb",
+        arch="loongarch64",
+        depends="python-3 (>= 3.11), pygobject-3, gtk-4, libadwaita, polkit, kmod, noto-cjk-fonts, "
+                "at-spi2-core",
+        electron_depends="sway, wayvnc (>= 0.9), glibc (>= 2.38), nss, nspr, cups, libdrm, libxkbcommon, "
+                         "x11-lib, mesa, alsa-lib, gtk-3"),
+}
 
 
 def run(args, **kwargs):
@@ -26,6 +49,17 @@ def copy(source, destination, executable=False):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
     destination.chmod(0o755 if executable else 0o644)
+
+
+def normalize_modes(stage):
+    """Root-owned package files must not be group- or world-writable, whatever
+    the builder's umask or checkout modes were (copytree keeps source modes)."""
+    stage.chmod(0o755)
+    for path in stage.rglob("*"):
+        if path.is_symlink():
+            continue
+        mode = path.stat().st_mode
+        path.chmod(0o755 if path.is_dir() or mode & 0o111 else 0o644)
 
 
 def metadata(stage, package, version, depends, description, arch="all"):
@@ -43,7 +77,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--waydroid-source", type=Path, required=True)
     parser.add_argument("--electron-zip", type=Path, help="Bundle the pinned LoongArch Electron runtime")
+    parser.add_argument("--distro", choices=sorted(DISTROS), default="debian")
+    parser.add_argument("--runtime-deb", type=Path,
+                        help="AOSC: the ABBS-built waydroid .deb from the same pinned fork")
     args = parser.parse_args()
+    distro = DISTROS[args.distro]
+    if args.distro == "aosc" and not args.runtime_deb:
+        parser.error("--distro aosc needs --runtime-deb (the AOSC waydroid build)")
     source = args.waydroid_source.resolve()
     # Archive the pinned object, never copy unrelated working-tree modifications.
     run(["git", "-C", source, "cat-file", "-e", COMMIT + "^{commit}"])
@@ -75,20 +115,30 @@ def main():
                             "    apparmor_parser -r /etc/apparmor.d/lxc/lxc-waydroid\nfi\n")
         postinst.chmod(0o755)
         runtime_deb = dist / ("waydroid_" + RUNTIME_VERSION + "_all.deb")
-        run(["dpkg-deb", "--root-owner-group", "--build", runtime, runtime_deb])
+        if args.distro == "debian":
+            normalize_modes(runtime)
+            run(["dpkg-deb", "--root-owner-group", "--build", runtime, runtime_deb])
+        else:
+            runtime_deb = args.runtime_deb.resolve()
+            control = subprocess.run(["dpkg-deb", "--field", runtime_deb, "Package"],
+                                     check=True, text=True, stdout=subprocess.PIPE).stdout
+            if control.strip() != "waydroid":
+                raise RuntimeError("--runtime-deb is not a waydroid package")
         app = temp / "app"
         lib = app / "usr/lib/waydroid-desktop/waydroid_desktop"
         shutil.copytree(ROOT / "src/waydroid_desktop", lib, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         copy(ROOT / "packaging/waydroid-desktop", app / "usr/bin/waydroid-desktop", True)
         copy(ROOT / "packaging/waydroid-desktop-helper", app / "usr/libexec/waydroid-desktop-helper", True)
         copy(ROOT / "packaging/waydroid-desktop-bridge", app / "usr/libexec/waydroid-desktop-bridge", True)
+        copy(ROOT / "packaging/waydroid-desktop-berberis", app / "usr/libexec/waydroid-desktop-berberis", True)
         share = app / "usr/share"
         app_data = share / "waydroid-desktop"
         copy(ROOT / "data/release.json", app_data / "release.json")
-        copy(runtime_deb, app_data / "waydroid-runtime.deb")
+        runtime_name = distro["runtime"]
+        copy(runtime_deb, app_data / runtime_name)
         with runtime_deb.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        (app_data / "waydroid-runtime.sha256").write_text(digest + "\n")
+        (app_data / (Path(runtime_name).stem + ".sha256")).write_text(digest + "\n")
         name = "io.github.factfinding.WaydroidDesktop"
         copy(ROOT / ("data/" + name + ".desktop"), share / ("applications/" + name + ".desktop"))
         copy(ROOT / ("data/" + name + ".policy"), share / ("polkit-1/actions/" + name + ".policy"))
@@ -96,7 +146,7 @@ def main():
         copy(ROOT / "LICENSE", share / "doc/waydroid-desktop/copyright")
         copy(ROOT / "README.md", share / "doc/waydroid-desktop/README.md")
         copy(ROOT / "docs/VALIDATION.md", share / "doc/waydroid-desktop/docs/VALIDATION.md")
-        dependencies = "python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, pkexec, polkitd, kmod, fonts-noto-cjk, at-spi2-core"
+        dependencies = distro["depends"]
         arch = "all"
         if args.electron_zip:
             manifest = json.loads((ROOT / "data/electron.json").read_text())
@@ -133,12 +183,14 @@ def main():
             source_archive = share / "doc/waydroid-desktop/novnc-1.7.0-source.tar.gz"
             with tarfile.open(source_archive, "w:gz") as stream:
                 stream.add(novnc, arcname="novnc-1.7.0")
-            dependencies += ", sway, wayvnc (>= 0.9)"
-            dependencies += ", libc6 (>= 2.38), libnss3, libnspr4, libatk1.0-0t64, libatk-bridge2.0-0t64, libcups2t64, libdrm2, libxkbcommon0, libxcomposite1, libxdamage1, libxfixes3, libxrandr2, libgbm1, libasound2t64, libgtk-3-0t64"
-            arch = "loong64"
+            dependencies += ", " + distro["electron_depends"]
+            arch = distro["arch"]
         metadata(app, "waydroid-desktop", VERSION, dependencies,
                  "Installer and desktop frontend for LoongArch64 Waydroid", arch)
-        run(["dpkg-deb", "--root-owner-group", "-Zzstd", "--build", app, dist / f"waydroid-desktop_{VERSION}_{arch}.deb"])
+        normalize_modes(app)
+        suffix = "" if args.distro == "debian" else "_" + args.distro
+        run(["dpkg-deb", "--root-owner-group", "-Zzstd", "--build", app,
+             dist / f"waydroid-desktop_{VERSION}{suffix}_{arch}.deb"])
 
 
 if __name__ == "__main__":

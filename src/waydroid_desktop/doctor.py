@@ -122,11 +122,14 @@ def assess(facts):
         checks.append(dict(id=key, title=title, state=state, detail=detail))
 
     add("arch", "处理器架构", "ok" if facts["arch"] == "loongarch64" else "blocked", facts["arch"])
-    supported = distributions.for_system(facts["distro"]) is not None
+    adapter = distributions.for_system(facts["distro"])
+    supported = adapter is not None
     add("distro", "发行版", "ok" if supported else "blocked",
-        facts["distro"].get("PRETTY_NAME", "未知") + ("" if supported else "；初版仅开放 Debian 安装适配"))
+        facts["distro"].get("PRETTY_NAME", "未知") + ("" if supported else "；目前开放 Debian 和 AOSC OS 安装适配"))
+    kernel_hint = ("请在启动菜单选择 AOSC 的 4k 内核（如 *-aosc-main-4k）" if adapter and adapter.id == "aosc"
+                   else "请自行切换兼容内核")
     add("pages", "内核页面大小", "ok" if facts["pages"] == 4096 else "blocked",
-        f'{facts["pages"]} 字节；' + ("满足 4 KiB 要求" if facts["pages"] == 4096 else "Android 镜像要求 4 KiB，请自行切换兼容内核"))
+        f'{facts["pages"]} 字节；' + ("满足 4 KiB 要求" if facts["pages"] == 4096 else "Android 镜像要求 4 KiB，" + kernel_hint))
     syscalls = facts.get("syscalls", {})
     missing_calls = [f"{name}：{os.strerror(error)}" for name, error in syscalls.items() if error]
     legacy_module = facts["config"].get("CONFIG_LOONGARCH_OW_SYSCALL") == "m"
@@ -159,9 +162,24 @@ def assess(facts):
         f'{facts["free"] / 1024**3:.1f} GiB 可用；首次安装至少需要 8 GiB')
     add("graphics", "图形会话", "ok" if facts["wayland"] else "fix",
         "当前 Wayland 显示可连接" if facts["wayland"] else "安装 Weston；X11 桌面启动时自动创建嵌套 Wayland 会话")
-    add("runtime", "运行组件", "ok" if facts["waydroid"] else "fix",
-        "已找到 Waydroid；现有 Android 数据保留" if facts["waydroid"] else "安装适配版 Waydroid、LXC、网络和图形依赖")
+    # An unpatched distribution Waydroid exists (AOSC's repository package), so
+    # finding the command is not enough: it must know the loongarch64 host.
+    loongarch = facts.get("waydroid_loongarch", True)
+    if facts["waydroid"] and loongarch:
+        runtime_state, runtime_detail = "ok", "已找到支持 LoongArch64 的 Waydroid；现有 Android 数据保留"
+    elif facts["waydroid"]:
+        runtime_state, runtime_detail = "fix", "已安装的 Waydroid 不支持 LoongArch64 宿主；安装时换成适配版"
+    else:
+        runtime_state, runtime_detail = "fix", "安装适配版 Waydroid、LXC、网络和图形依赖"
+    add("runtime", "运行组件", runtime_state, runtime_detail)
     return checks
+
+
+def waydroid_supports_loongarch(path=Path("/usr/lib/waydroid/tools/helpers/arch.py")):
+    try:
+        return "loongarch64" in path.read_text()
+    except OSError:
+        return False
 
 
 def collect():
@@ -170,7 +188,8 @@ def collect():
                  syscalls=android_syscalls(),
                  config=kernel_config(), binder=binder_probe(), systemd=Path("/run/systemd/system").exists(),
                  free=shutil.disk_usage("/var").free, wayland=wayland_available(),
-                 waydroid=bool(shutil.which("waydroid")))
+                 waydroid=bool(shutil.which("waydroid")),
+                 waydroid_loongarch=waydroid_supports_loongarch())
     return dict(kernel=platform.release(), distro=distro, checks=assess(facts),
                 initialized=is_initialized())
 

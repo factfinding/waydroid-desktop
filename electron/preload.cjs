@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld(
       ipcRenderer.invoke("desktop:call", "remove", { package: packageName }),
     installApk: () => ipcRenderer.invoke("desktop:call", "install-apk", {}),
     logs: () => ipcRenderer.invoke("desktop:call", "logs", {}),
+    cacheStatus: () => ipcRenderer.invoke("desktop:call", "berberis-status", {}),
+    cache: (params) => ipcRenderer.invoke("desktop:call", "berberis", params),
     exportLogs: () => ipcRenderer.invoke("desktop:call", "export-logs", {}),
     onProgress: (callback) => {
       const listener = (_event, value) => callback(value);

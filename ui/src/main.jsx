@@ -12,6 +12,7 @@ import {
   CirclePause,
   CircleX,
   Command,
+  Database,
   Download,
   ExternalLink,
   FileText,
@@ -41,6 +42,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import AndroidView from "./AndroidView.jsx";
+import CachePage from "./CachePage.jsx";
 
 const api = window.desktop;
 const NAV = [
@@ -48,6 +50,7 @@ const NAV = [
   ["android", Monitor, "Android", "桌面和应用，都留在这个工作空间"],
   ["apps", Grid2X2, "应用中心", "让 Android 应用融入你的桌面"],
   ["settings", Settings2, "设置", "按你的习惯，调整每一处细节"],
+  ["cache", Database, "翻译缓存", "管理 ARM 应用的预编译和翻译缓存"],
   ["install", Download, "安装与环境", "为 Android 准备一个舒适的运行环境"],
   ["logs", Activity, "诊断", "了解任务进度，找到问题的线索"],
 ];
@@ -1076,6 +1079,23 @@ function Desktop() {
                 账户、通知、权限等设置可通过上方「Android 系统设置」打开。
               </div>
             </>
+          )}
+
+          {page === "cache" && (
+            <CachePage
+              api={api}
+              boot={boot}
+              busy={busy}
+              job={job}
+              apps={apps}
+              Button={Button}
+              Empty={Empty}
+              AppIcon={AppIcon}
+              errorText={errorText}
+              canStart={canStart}
+              onStart={start}
+              runtimeDescription={runtimeDescription}
+            />
           )}
 
           {page === "install" && (

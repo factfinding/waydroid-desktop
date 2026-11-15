@@ -14,4 +14,33 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-helper</annotate>
   </action>
+  <!-- pkexec selects between these two by the helper's first argument
+       (exec.argv1, polkit >= 0.114). Reading the cache status is harmless for
+       the active desktop user; changing or deleting anything needs an admin. -->
+  <action id="io.github.factfinding.WaydroidDesktop.berberis-status">
+    <description>Read the Android translation cache status</description>
+    <description xml:lang="zh_CN">读取 Android 翻译缓存状态</description>
+    <message>Reading the translation cache status requires authorization.</message>
+    <message xml:lang="zh_CN">读取翻译缓存状态需要授权。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">status</annotate>
+  </action>
+  <action id="io.github.factfinding.WaydroidDesktop.berberis-manage">
+    <description>Manage the Android translation caches</description>
+    <description xml:lang="zh_CN">管理 Android 翻译缓存</description>
+    <message>Changing or clearing the translation caches requires administrator authorization.</message>
+    <message xml:lang="zh_CN">修改或清理翻译缓存需要管理员授权。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">manage</annotate>
+  </action>
 </policyconfig>

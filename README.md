@@ -21,7 +21,8 @@ Helper 的按键映射、共享目录和应用 GPU 兼容配置尚未迁移。�
 当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
 Android 侧修复后验证。Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
 SurfaceView 画面及鼠标/键盘输入，需配套本轮 Android 修复；不是所有应用的兼容保证。
-Arch、AOSC 的自动安装适配尚未开放；不能据此宣称跨发行版验证完成。
+AOSC OS（loongarch64）安装适配见下文“AOSC OS”；Arch 尚未开放，不能据此宣称跨发行版验证完成。
+新增“翻译缓存”页：查看和管理 Berberis 的 AOT 预编译与 JIT 持久缓存，见下文。
 实际验证与内核兼容性发现见 [验证记录](docs/VALIDATION.md)。
 
 ## 构建与安装
@@ -86,6 +87,47 @@ Electron 的 Android 页签使用自己的 Wayland 显示；原 GTK 路径在 Wa
 在 X11 上使用用户权限的嵌套 Weston。X11 完整交互路径仍需另行验证。
 没有桌面的 SSH 环境只支持安装与诊断，不能直接启动图形会话。
 
+### AOSC OS
+
+AOSC 的 dpkg 架构名是 `loongarch64`，软件包名也与 Debian 不同，因此单独打包：
+
+```sh
+# 运行时用 ABBS 构建的同一固定提交的适配版 Waydroid（AOSC 依赖名、nftables）
+python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
+    --runtime-deb ../release-waydroid-1.6.3-2/waydroid_1.6.3-2~pre20260811T115957Z_noarch.deb \
+    --electron-zip build/electron/electron-v43.7.7-linux-loong64.zip
+# 生成 dist/waydroid-desktop_0.3.0_aosc_loongarch64.deb；在 AOSC 上：
+./install.sh
+```
+
+- 依赖用 `apt-get` 安装（AOSC 同时提供 oma）；仓库自带的 `waydroid` 没有 LoongArch 宿主补丁，
+  安装器换成包内的适配版并执行 `apt-mark hold waydroid`，防止系统升级时被替换。
+- 稳定源的 `lxc` 已带 seccomp，不再需要自建 LXC。
+- 环境检查会识别仓库版 Waydroid 不支持 LoongArch64 的情况；16K 内核会提示改用 `-4k` 内核。
+- 前端资源在 x86_64 上构建（vite 依赖的 rolldown/lightningcss 没有 loong64 预编译包）。
+
+## 翻译缓存（Berberis）
+
+“翻译缓存”页和 `waydroid-desktop berberis ...` 命令管理 Android 镜像中的 Berberis 缓存：
+
+- AOT 预编译：全局模式“全部应用 / 只编译选中的应用”，单个应用“跟随 / 优先 / 关闭”，
+  暂停与继续，按应用清理或重新编译；显示已编译数、失败与“无入口”原因、占用空间和当前编译任务。
+- JIT 持久缓存：按应用显示大小，可清理（需先停止应用，界面会确认后强制停止）。
+- 策略保存在 Android 的 AOT 仓库中，更换翻译库后仍然有效：选“只编译选中的应用”时，
+  部署新库后只重编这些应用。
+
+实现：固定助手 `/usr/libexec/waydroid-desktop-berberis` 以 `lxc-attach` 运行容器内的
+`/system/bin/berberis_aot ctl`，参数逐项校验，只转发服务返回的 JSON。polkit 按第一个参数
+区分两个动作：`status` 对当前活动的桌面用户免密码，`manage ...` 需要管理员授权（缓存数分钟）。
+需要支持 `ctl` 的 Berberis（2026-11-15 之后的翻译库）；旧镜像会提示不支持。
+
+```sh
+waydroid-desktop berberis status
+waydroid-desktop berberis mode selected
+waydroid-desktop berberis app com.example.game on
+waydroid-desktop berberis clear com.example.game jit --stop
+```
+
 ## 组件与数据边界
 
 - `doctor.py`：只读能力检测，将缺少运行依赖标为可自动处理。
@@ -94,6 +136,7 @@ Electron 的 Android 页签使用自己的 Wayland 显示；原 GTK 路径在 Wa
 - `runtime.py`：普通用户会话、Weston、应用和属性操作。
 - `display.py`：私有 Sway/WayVNC 的启动回收，真实窗口枚举、焦点切换与关闭。
 - `settings.py`：限定显示属性，校验数值，保存后读回，失败时尝试恢复并报告结果。
+- `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验。
 - `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
 - `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。
 - `ui/`：React 工作台、应用中心、设置、安装与诊断页面，无远程页面、字体或 CDN。

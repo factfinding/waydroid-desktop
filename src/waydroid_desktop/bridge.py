@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, doctor, runtime, settings
+from . import __version__, berberis, doctor, runtime, settings
 from .display import Display
 
 
@@ -184,6 +184,15 @@ class Service:
         if method == "settings":
             self.require_boot()
             return settings.read()
+        if method == "berberis-status":
+            self.require_boot()
+            return berberis.status()
+        if method == "berberis":
+            self.require_boot()
+            action = params.get("action")
+            result = berberis.manage(action, {k: v for k, v in params.items() if k != "action"})
+            self.log("翻译缓存：" + " ".join(berberis.ctl_words(action, {k: v for k, v in params.items() if k != "action"})))
+            return result
         if method == "tabs-state":
             return self.display.state()
         if method == "tabs-start":

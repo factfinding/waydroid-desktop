@@ -17,8 +17,46 @@ const METHODS = new Set([
   "tabs-state",
   "tabs-focus",
   "tabs-close",
+  "berberis-status",
+  "berberis",
 ]);
-const READS = new Set(["snapshot", "apps", "settings", "logs", "tabs-state"]);
+const READS = new Set([
+  "snapshot",
+  "apps",
+  "settings",
+  "logs",
+  "tabs-state",
+  "berberis-status",
+]);
+const PACKAGE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+// Translation-cache requests: a fixed action vocabulary with enumerated values.
+const BERBERIS = {
+  mode: { mode: ["all", "selected"] },
+  pause: {},
+  resume: {},
+  app: { package: PACKAGE, policy: ["on", "off", "default"] },
+  clear: { package: PACKAGE, scope: ["aot", "jit", "all"], stop: "boolean" },
+  rebuild: { package: PACKAGE },
+};
+
+function validateBerberis(params) {
+  const fields = BERBERIS[params.action];
+  if (!fields || !Object.hasOwn(BERBERIS, params.action))
+    throw new Error("无效的缓存操作");
+  for (const key of Object.keys(params)) {
+    if (key === "action") continue;
+    const rule = fields[key];
+    const value = params[key];
+    if (!Object.hasOwn(fields, key)) throw new Error("无效的缓存操作参数");
+    if (rule === "boolean" ? typeof value !== "boolean"
+        : rule instanceof RegExp ? typeof value !== "string" || !rule.test(value)
+        : !rule.includes(value))
+      throw new Error("无效的缓存操作参数");
+  }
+  for (const key of Object.keys(fields))
+    if (key !== "stop" && key !== "scope" && !Object.hasOwn(params, key))
+      throw new Error("缓存操作缺少参数");
+}
 
 function trustedFrame(frame, window) {
   return Boolean(
@@ -65,6 +103,9 @@ function validate(method, params) {
       !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(params.package))
   )
     throw new Error("无效的 Android 包名");
+  if (method === "berberis") validateBerberis(params);
+  if (method === "berberis-status" && Object.keys(params).length)
+    throw new Error("无效操作");
 }
 
 module.exports = { METHODS, READS, trustedFrame, assetPath, validate };

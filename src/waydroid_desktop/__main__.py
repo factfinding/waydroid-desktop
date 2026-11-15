@@ -3,16 +3,59 @@ import json
 import os
 from pathlib import Path
 
-from . import __version__, doctor, runtime
+from . import __version__, berberis, distributions, doctor, runtime
+
+CACHE_USAGE = """翻译缓存（Berberis）：
+  waydroid-desktop berberis status
+  waydroid-desktop berberis mode all|selected
+  waydroid-desktop berberis pause|resume
+  waydroid-desktop berberis app PACKAGE on|off|default
+  waydroid-desktop berberis clear PACKAGE [aot|jit|all] [--stop]
+  waydroid-desktop berberis rebuild PACKAGE"""
+
+
+def cache_command(words):
+    """Terminal access to the same validated helper the GUI uses."""
+    if not words or words == ["status"]:
+        return berberis.status()
+    action, rest = words[0], words[1:]
+    params = {}
+    if action == "mode" and len(rest) == 1:
+        params["mode"] = rest[0]
+    elif action in ("pause", "resume") and not rest:
+        pass
+    elif action == "rebuild" and len(rest) == 1:
+        params["package"] = rest[0]
+    elif action == "app" and len(rest) == 2:
+        params.update(package=rest[0], policy=rest[1])
+    elif action == "clear" and 1 <= len(rest) <= 3:
+        stop = "--stop" in rest
+        rest = [word for word in rest if word != "--stop"]
+        params.update(package=rest[0], scope=rest[1] if len(rest) > 1 else "all", stop=stop)
+    else:
+        raise SystemExit(CACHE_USAGE)
+    return berberis.manage(action, params)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Waydroid Desktop — LoongArch64 安装与启动")
+    parser = argparse.ArgumentParser(description="Waydroid Desktop — LoongArch64 安装与启动",
+                                     epilog=CACHE_USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--gtk", action="store_true", help="使用原生 GTK 前端")
     parser.add_argument("--software-ui", action="store_true", help="Electron 控制中心使用软件渲染")
-    parser.add_argument("action", choices=("gui", "doctor", "status", "plan"), default="gui", nargs="?")
+    parser.add_argument("action", choices=("gui", "doctor", "status", "plan", "berberis"), default="gui", nargs="?")
+    parser.add_argument("words", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.action == "berberis":
+        try:
+            result = cache_command(args.words)
+        except (RuntimeError, ValueError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.words:
+        parser.error("多余的参数：" + " ".join(args.words))
     if args.action == "gui":
         electron = Path("/usr/lib/waydroid-desktop/electron/electron")
         if electron.is_file() and not args.gtk:
@@ -30,7 +73,10 @@ def main():
     elif args.action == "status":
         result = runtime.status()
     else:
-        result = dict(release="v0.2.3-lineage-23.2", packages=doctor.RUNTIME_PACKAGES,
+        adapter = distributions.for_system(doctor.os_release())
+        result = dict(release="v0.2.3-lineage-23.2",
+                      distribution=adapter.id if adapter else None,
+                      packages=(adapter or distributions.ADAPTERS["debian"]).packages,
                       steps=["检查内核", "安装依赖和适配版 Waydroid", "下载并校验配套镜像",
                              "初始化容器", "启用容器服务", "以桌面用户启动 Android"],
                       preserves_existing=True)

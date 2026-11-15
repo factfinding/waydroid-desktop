@@ -42,3 +42,34 @@ test("no generic command or shell is callable", () => {
     validate("launch", { package: "com.android.settings" }),
   );
 });
+test("translation-cache requests use a fixed vocabulary", () => {
+  for (const params of [
+    { action: "mode", mode: "selected" },
+    { action: "pause" },
+    { action: "resume" },
+    { action: "app", package: "com.miHoYo.ys", policy: "off" },
+    { action: "clear", package: "com.a.b", scope: "jit", stop: true },
+    { action: "clear", package: "com.a.b" },
+    { action: "rebuild", package: "com.a.b" },
+  ])
+    assert.doesNotThrow(() => validate("berberis", params), JSON.stringify(params));
+  for (const params of [
+    {},
+    { action: "shell" },
+    { action: "__proto__" },
+    { action: "toString" },
+    { action: "mode", mode: "fast" },
+    { action: "mode" },
+    { action: "pause", extra: 1 },
+    { action: "app", package: "com.a.b", policy: "maybe" },
+    { action: "app", package: "-rf", policy: "on" },
+    { action: "app", policy: "on" },
+    { action: "clear", package: "com.a.b;id" },
+    { action: "clear", package: "com.a.b", scope: "everything" },
+    { action: "clear", package: "com.a.b", stop: "yes" },
+    { action: "rebuild", package: ["com.a.b"] },
+  ])
+    assert.throws(() => validate("berberis", params), JSON.stringify(params));
+  assert.doesNotThrow(() => validate("berberis-status", {}));
+  assert.throws(() => validate("berberis-status", { command: "id" }));
+});

@@ -177,6 +177,36 @@ else {
             });
             if (answer.response !== 1) return { canceled: true };
           }
+          if (
+            method === "berberis" &&
+            ["clear", "rebuild"].includes(params.action)
+          ) {
+            const scope = {
+              aot: "AOT 预编译缓存",
+              jit: "JIT 持久缓存",
+              all: "AOT 预编译缓存和 JIT 持久缓存",
+            }[params.action === "rebuild" ? "aot" : params.scope || "all"];
+            const answer = await dialog.showMessageBox(window, {
+              type: "question",
+              message:
+                params.action === "rebuild"
+                  ? "删除并重新编译这个应用的预编译缓存？"
+                  : "清理这个应用的翻译缓存？",
+              detail:
+                params.package +
+                "\n将删除：" +
+                scope +
+                "。应用照常运行，在缓存重建前首次运行会慢一些。" +
+                (params.stop
+                  ? "\n应用正在运行，会先被强制停止，请先保存应用内的工作。"
+                  : ""),
+              buttons: ["取消", params.action === "rebuild" ? "重新编译" : "清理"],
+              defaultId: 0,
+              cancelId: 0,
+              noLink: true,
+            });
+            if (answer.response !== 1) return { canceled: true };
+          }
           if (method === "export-logs") {
             const selection = await dialog.showSaveDialog(window, {
               title: "导出诊断日志",

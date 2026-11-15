@@ -1,0 +1,153 @@
+"""Berberis translation caches: AOT compile policy, status and cleanup.
+
+The Android image's AOT service (`berberis_aot ctl`, inside the container)
+owns the caches. The desktop reaches it only through a fixed privileged helper
+that runs `lxc-attach` with validated words; the renderer never supplies a
+command. Reading the status needs no password (polkit allow_active), changing
+anything asks for administrator authorization.
+"""
+
+import json
+import os
+import re
+import subprocess
+
+HELPER = "/usr/libexec/waydroid-desktop-berberis"
+LXC = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid",
+       "--", "/system/bin/berberis_aot", "ctl")
+PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+ACTIONS = ("mode", "pause", "resume", "app", "clear", "rebuild")
+MODES = ("all", "selected")
+POLICIES = ("on", "off", "default")
+SCOPES = ("aot", "jit", "all")
+
+
+def ctl_words(action, params):
+    """The `berberis_aot ctl` words for a management request, validated."""
+    if not isinstance(params, dict):
+        raise ValueError("参数必须是对象")
+    package = params.get("package")
+    if action in ("app", "clear", "rebuild") and (not isinstance(package, str) or not PACKAGE.fullmatch(package)):
+        raise ValueError("无效的 Android 包名")
+    if action == "mode":
+        if params.get("mode") not in MODES:
+            raise ValueError("无效的编译模式")
+        return ["mode", params["mode"]]
+    if action in ("pause", "resume", "rebuild"):
+        return [action] + ([package] if action == "rebuild" else [])
+    if action == "app":
+        if params.get("policy") not in POLICIES:
+            raise ValueError("无效的应用编译设置")
+        return ["app", package, params["policy"]]
+    if action == "clear":
+        scope = params.get("scope", "all")
+        stop = params.get("stop", False)
+        if scope not in SCOPES or type(stop) is not bool:
+            raise ValueError("无效的清理范围")
+        return ["clear", package, scope] + (["stop"] if stop else [])
+    raise ValueError("不支持的缓存操作")
+
+
+def parse(output):
+    """The helper prints exactly one JSON object; anything else is an error."""
+    try:
+        value = json.loads(output)
+    except ValueError:
+        raise RuntimeError("翻译缓存服务返回了无法识别的数据：" + output[-300:]) from None
+    if not isinstance(value, dict):
+        raise RuntimeError("翻译缓存服务返回了无法识别的数据")
+    errors = [value.get("error")]
+    if isinstance(value.get("aot"), dict):
+        errors.append(value["aot"].get("error"))
+    error = next((item for item in errors if item), None)
+    if error:
+        raise RuntimeError(str(error))
+    return value
+
+
+def call(words, timeout=180):
+    """Runs the helper through pkexec as the desktop user."""
+    if not os.path.exists(HELPER):
+        raise RuntimeError("翻译缓存管理需要安装后的桌面程序（缺少特权助手）")
+    args = ["pkexec", HELPER, *words]
+    try:
+        result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("翻译缓存服务没有及时响应") from None
+    if result.returncode in (126, 127) and not result.stdout.strip():
+        raise RuntimeError("授权已取消或被拒绝")
+    if not result.stdout.strip():
+        raise RuntimeError("翻译缓存服务没有返回结果：" + result.stderr.strip()[-300:])
+    return parse(result.stdout)
+
+
+def status():
+    return call(["status"], timeout=60)
+
+
+def manage(action, params):
+    if action not in ACTIONS:
+        raise ValueError("不支持的缓存操作")
+    return call(["manage", *ctl_words(action, params)])
+
+
+def container_state():
+    result = subprocess.run(["/usr/bin/lxc-info", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid", "-sH"],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+    return result.stdout.strip() if result.returncode == 0 else "UNKNOWN"
+
+
+def helper_words(argv):
+    """Validates the helper's own argv (it runs as root): `status` or
+    `manage ACTION ...`, exactly as produced by ctl_words()."""
+    if argv == ["status"]:
+        return ["status"]
+    if len(argv) < 2 or argv[0] != "manage" or argv[1] not in ACTIONS:
+        raise ValueError("用法：waydroid-desktop-berberis status | manage ACTION ...")
+    words = argv[1:]
+    action = words[0]
+    params = {}
+    if action == "mode" and len(words) == 2:
+        params["mode"] = words[1]
+    elif action in ("pause", "resume") and len(words) == 1:
+        pass
+    elif action == "rebuild" and len(words) == 2:
+        params["package"] = words[1]
+    elif action == "app" and len(words) == 3:
+        params.update(package=words[1], policy=words[2])
+    elif action == "clear" and len(words) in (3, 4) and (len(words) == 3 or words[3] == "stop"):
+        params.update(package=words[1], scope=words[2], stop=len(words) == 4)
+    else:
+        raise ValueError("无效的缓存操作参数")
+    expected = ctl_words(action, params)
+    if expected != words:
+        raise ValueError("无效的缓存操作参数")
+    return words
+
+
+def privileged_main(argv):
+    """Entry point of /usr/libexec/waydroid-desktop-berberis (via pkexec)."""
+    try:
+        words = helper_words(argv)
+        if os.geteuid() != 0:
+            raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
+        os.environ.clear()
+        os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LANG="C.UTF-8")
+        state = container_state()
+        if state == "FROZEN":
+            raise RuntimeError("Android 已暂停（屏幕关闭时容器会被冻结），请先打开 Android 桌面")
+        if state != "RUNNING":
+            raise RuntimeError("Android 未运行，请先启动 Android")
+        result = subprocess.run([*LXC, *words], text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=150)
+        output = result.stdout.strip()
+        if result.returncode == 2 and not output.startswith("{"):
+            raise RuntimeError("当前 Android 镜像的 Berberis 不支持缓存管理，请更新镜像或翻译库")
+        json.loads(output)  # Never forward anything but the service's JSON.
+        print(output, flush=True)
+        return 0 if result.returncode == 0 else 1
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        message = str(exc) if not isinstance(exc, subprocess.TimeoutExpired) else "翻译缓存服务没有及时响应"
+        print(json.dumps({"error": message}, ensure_ascii=False), flush=True)
+        return 1
