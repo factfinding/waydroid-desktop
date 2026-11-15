@@ -9,6 +9,7 @@ CACHE_USAGE = """翻译缓存（Berberis）：
   waydroid-desktop berberis status
   waydroid-desktop berberis mode all|selected
   waydroid-desktop berberis pause|resume
+  waydroid-desktop berberis workers 1-4
   waydroid-desktop berberis app PACKAGE on|off|default
   waydroid-desktop berberis clear PACKAGE [aot|jit|all] [--stop]
   waydroid-desktop berberis rebuild PACKAGE"""
@@ -24,6 +25,8 @@ def cache_command(words):
         params["mode"] = rest[0]
     elif action in ("pause", "resume") and not rest:
         pass
+    elif action == "workers" and len(rest) == 1 and rest[0].isdecimal():
+        params["workers"] = int(rest[0])
     elif action == "rebuild" and len(rest) == 1:
         params["package"] = rest[0]
     elif action == "app" and len(rest) == 2:

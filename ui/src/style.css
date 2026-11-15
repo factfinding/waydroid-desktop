@@ -1653,3 +1653,17 @@ progress {
     justify-content: flex-end;
   }
 }
+.cache-workers {
+  padding: 4px 0 16px;
+  border-top: 0;
+}
+.cache-running {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cache-running > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

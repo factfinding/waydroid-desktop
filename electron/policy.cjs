@@ -34,6 +34,7 @@ const BERBERIS = {
   mode: { mode: ["all", "selected"] },
   pause: {},
   resume: {},
+  workers: { workers: [1, 2, 3, 4] },
   app: { package: PACKAGE, policy: ["on", "off", "default"] },
   clear: { package: PACKAGE, scope: ["aot", "jit", "all"], stop: "boolean" },
   rebuild: { package: PACKAGE },

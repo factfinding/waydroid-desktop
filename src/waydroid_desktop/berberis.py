@@ -16,7 +16,8 @@ HELPER = "/usr/libexec/waydroid-desktop-berberis"
 LXC = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid",
        "--", "/system/bin/berberis_aot", "ctl")
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-ACTIONS = ("mode", "pause", "resume", "app", "clear", "rebuild")
+ACTIONS = ("mode", "pause", "resume", "workers", "app", "clear", "rebuild")
+MAX_WORKERS = 4  # berberis::aot::kMaxCompileWorkers
 MODES = ("all", "selected")
 POLICIES = ("on", "off", "default")
 SCOPES = ("aot", "jit", "all")
@@ -33,6 +34,11 @@ def ctl_words(action, params):
         if params.get("mode") not in MODES:
             raise ValueError("无效的编译模式")
         return ["mode", params["mode"]]
+    if action == "workers":
+        workers = params.get("workers")
+        if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
+            raise ValueError("并行编译数应为 1–4")
+        return ["workers", str(workers)]
     if action in ("pause", "resume", "rebuild"):
         return [action] + ([package] if action == "rebuild" else [])
     if action == "app":
@@ -112,6 +118,8 @@ def helper_words(argv):
         params["mode"] = words[1]
     elif action in ("pause", "resume") and len(words) == 1:
         pass
+    elif action == "workers" and len(words) == 2 and words[1].isdecimal() and len(words[1]) == 1:
+        params["workers"] = int(words[1])
     elif action == "rebuild" and len(words) == 2:
         params["package"] = words[1]
     elif action == "app" and len(words) == 3:

@@ -15,6 +15,7 @@ class CtlWordsTests(unittest.TestCase):
             ("mode", {"mode": "selected"}, ["mode", "selected"]),
             ("pause", {}, ["pause"]),
             ("resume", {}, ["resume"]),
+            ("workers", {"workers": 3}, ["workers", "3"]),
             ("app", {"package": "com.miHoYo.ys", "policy": "on"}, ["app", "com.miHoYo.ys", "on"]),
             ("clear", {"package": "com.a.b"}, ["clear", "com.a.b", "all"]),
             ("clear", {"package": "com.a.b", "scope": "jit", "stop": True}, ["clear", "com.a.b", "jit", "stop"]),
@@ -26,6 +27,11 @@ class CtlWordsTests(unittest.TestCase):
     def test_invalid_requests_are_rejected(self):
         bad = [
             ("mode", {"mode": "fast"}),
+            ("workers", {"workers": 0}),
+            ("workers", {"workers": 5}),
+            ("workers", {"workers": "2"}),
+            ("workers", {"workers": True}),
+            ("workers", {}),
             ("app", {"package": "com.a.b", "policy": "maybe"}),
             ("app", {"package": "-h", "policy": "on"}),
             ("app", {"package": "com.a.b;id", "policy": "on"}),
@@ -43,6 +49,10 @@ class CtlWordsTests(unittest.TestCase):
         self.assertEqual(berberis.helper_words(["status"]), ["status"])
         self.assertEqual(berberis.helper_words(["manage", "clear", "com.a.b", "jit", "stop"]),
                          ["clear", "com.a.b", "jit", "stop"])
+        self.assertEqual(berberis.helper_words(["manage", "workers", "2"]), ["workers", "2"])
+        for argv in (["manage", "workers", "9"], ["manage", "workers", "02"], ["manage", "workers"]):
+            with self.assertRaises(ValueError, msg=argv):
+                berberis.helper_words(argv)
         for argv in ([], ["status", "extra"], ["manage"], ["manage", "status"], ["manage", "clear", "com.a.b"],
                      ["manage", "clear", "com.a.b", "jit", "now"], ["manage", "app", "com.a.b", "on", "x"],
                      ["manage", "mode", "all", "selected"], ["run", "id"]):

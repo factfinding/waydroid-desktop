@@ -71,13 +71,14 @@ export function cacheRows(status, apps) {
 function Segmented({ value, options, disabled, onChange, label }) {
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map(([key, title]) => (
+      {options.map(([key, title, hint]) => (
         <button
           key={key}
           role="radio"
           aria-checked={value === key}
           className={value === key ? "selected" : ""}
           disabled={disabled}
+          title={hint}
           onClick={() => value !== key && onChange(key)}
         >
           {title}
@@ -85,6 +86,22 @@ function Segmented({ value, options, disabled, onChange, label }) {
       ))}
     </div>
   );
+}
+
+// The per-application choice reads differently in the two modes: in "all"
+// the default compiles, in "selected" only the "on" choice does.
+export function policyOptions(mode) {
+  return mode === "selected"
+    ? [
+        ["default", "不编译", "只编译选中的应用：这个应用不预编译"],
+        ["on", "选中", "预编译这个应用，并排在最前"],
+        ["off", "关闭", "无论哪种模式都不预编译"],
+      ]
+    : [
+        ["default", "编译", "跟随全局：在空闲时预编译"],
+        ["on", "优先", "排在最前预编译"],
+        ["off", "关闭", "无论哪种模式都不预编译"],
+      ];
 }
 
 export default function CachePage({
@@ -151,14 +168,19 @@ export default function CachePage({
   const aot = status?.aot;
   const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
   const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
+  const [onlySelected, setOnlySelected] = useState(false);
+  const selectedCount = rows.filter((row) => row.policy === "on").length;
   const visible = rows.filter(
     (row) =>
+      (!onlySelected || row.policy === "on") &&
       (!onlyRelevant || row.jobs || row.total || row.policy !== "default") &&
       `${row.app?.name || ""} ${row.package}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
   const disabled = Boolean(busy) || !aot;
+  // Older translation libraries report only "active".
+  const running = aot?.running || (aot?.active ? [aot.active] : []);
 
   if (!boot)
     return (
@@ -207,7 +229,7 @@ export default function CachePage({
           <div className="mode-grid">
             {[
               ["all", Grid2X2, "全部应用", "安装的所有 ARM 应用都在空闲时预编译；可单独关闭某个应用。"],
-              ["selected", Zap, "只编译选中的应用", "只预编译标记为“开”的应用，节省时间和磁盘；其他应用照常用 JIT 运行。"],
+              ["selected", Zap, "只编译选中的应用", "只预编译在下方列表中设为“选中”的应用，节省时间和磁盘；其他应用照常用 JIT 运行。"],
             ].map(([key, Icon, title, detail]) => (
               <button
                 key={key}
@@ -230,6 +252,31 @@ export default function CachePage({
               </button>
             ))}
           </div>
+          {aot?.max_workers > 1 && (
+            <div className="setting-row cache-workers">
+              <div>
+                <strong>同时编译</strong>
+                <p>
+                  同时运行几个编译任务，一个应用的多个库可以并行编译。越多编得越快，
+                  但编译虽然只用空闲 CPU，仍会和正在使用的应用共享处理器核心、缓存和内存带宽。
+                  单个大库的耗时不会缩短。
+                </p>
+              </div>
+              <Segmented
+                label="同时编译的任务数"
+                value={aot.workers}
+                disabled={disabled}
+                options={Array.from({ length: aot.max_workers }, (_, i) => [
+                  i + 1,
+                  `${i + 1} 个`,
+                  i === 0 ? "默认，对正在使用的应用影响最小" : `同时编译 ${i + 1} 个库`,
+                ])}
+                onChange={(workers) =>
+                  act("修改同时编译数", { action: "workers", workers }, `已改为同时编译 ${workers} 个`)
+                }
+              />
+            </div>
+          )}
         </fieldset>
         <div className="stats-grid cache-stats">
           <div className="stat-card">
@@ -271,12 +318,16 @@ export default function CachePage({
             <span>
               <Pause size={15} /> 预编译已暂停。排队任务会在继续后开始。
             </span>
-          ) : aot.active ? (
-            <span title={aot.active.path}>
-              <LoaderCircle size={15} className="spin" /> 正在编译{" "}
-              <strong>{aot.active.packages.join("、") || basename(aot.active.path)}</strong>{" "}
-              的 {basename(aot.active.path)}
-              {aot.active.rebuild ? "（重新编译）" : ""} · CPU {aot.active.cpu}/{aot.active.budget} 秒
+          ) : running.length ? (
+            <span className="cache-running">
+              {running.map((task) => (
+                <span key={`${task.path}@${task.offset}`} title={task.path}>
+                  <LoaderCircle size={15} className="spin" /> 正在编译{" "}
+                  <strong>{task.packages.join("、") || basename(task.path)}</strong> 的{" "}
+                  {basename(task.path)}
+                  {task.rebuild ? "（重新编译）" : ""} · CPU {task.cpu}/{task.budget} 秒
+                </span>
+              ))}
             </span>
           ) : (
             <span>
@@ -316,6 +367,13 @@ export default function CachePage({
         >
           {onlyRelevant ? "只看有缓存的应用" : "显示全部应用"}
         </Button>
+        <Button
+          icon={Check}
+          aria-pressed={onlySelected}
+          onClick={() => setOnlySelected(!onlySelected)}
+        >
+          {onlySelected ? "显示全部" : `只看已${aot?.mode === "selected" ? "选中" : "设为优先"}的（${selectedCount}）`}
+        </Button>
         <Button icon={RefreshCw} disabled={Boolean(busy)} onClick={load}>
           刷新
         </Button>
@@ -326,6 +384,14 @@ export default function CachePage({
         </h2>
         <span className="section-caption">按占用空间排序</span>
       </div>
+      {aot?.mode === "selected" && (
+        <div className={`inline-notice ${selectedCount ? "" : "warning"}`}>
+          <CircleHelp size={17} />
+          {selectedCount
+            ? `当前只编译选中的 ${selectedCount} 个应用。在下面的列表里点“选中”添加，点“不编译”取消。`
+            : "当前只编译选中的应用，但还没有选中任何应用：在下面的列表里把要预编译的应用设为“选中”。"}
+        </div>
+      )}
       {!status ? (
         <div className="panel">
           <Empty icon={LoaderCircle} title="正在读取" detail="首次读取需要统计所有应用的缓存。" />
@@ -354,20 +420,20 @@ export default function CachePage({
                     label={`${row.package} 的预编译设置`}
                     value={row.policy}
                     disabled={disabled || !named}
-                    options={[
-                      ["default", "跟随"],
-                      ["on", "优先"],
-                      ["off", "关闭"],
-                    ]}
+                    options={policyOptions(aot?.mode)}
                     onChange={(policy) =>
                       act(
                         "修改应用预编译设置",
                         { action: "app", package: row.package, policy },
                         policy === "on"
-                          ? "已设为优先预编译"
+                          ? aot?.mode === "selected"
+                            ? "已选中，会排在最前预编译"
+                            : "已设为优先预编译"
                           : policy === "off"
                             ? "已关闭预编译；已有缓存仍会使用，可在右侧清理"
-                            : "已恢复跟随全局设置",
+                            : aot?.mode === "selected"
+                              ? "已取消选中；已有缓存仍会使用"
+                              : "已恢复跟随全局设置",
                       )
                     }
                   />
@@ -436,7 +502,7 @@ export default function CachePage({
         </div>
       )}
       <div className="subtle-note">
-        <CircleHelp size={15} /> “优先”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
+        <CircleHelp size={15} /> “优先”/“选中”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
         清理 JIT 缓存需要先停止应用。查看状态无需密码，修改需要管理员授权。
       </div>
     </>
