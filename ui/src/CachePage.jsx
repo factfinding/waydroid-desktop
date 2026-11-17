@@ -115,12 +115,21 @@ export function appFz(fz, pkg) {
   return fzChoice(fz?.apps?.[String(pkg).toLowerCase()]);
 }
 
-export function fzOptions(globalChoice) {
-  const fallback = globalChoice === "exact" ? "精确模拟" : "忽略 FZ";
+// One per-app choice covers both FZ and NaN handling; "custom" when they
+// were set apart (e.g. by hand), which the segmented control shows unselected.
+export function appFp(fz, nan, pkg) {
+  const a = appFz(fz, pkg);
+  const b = appFz(nan, pkg);
+  return a === b ? a : "custom";
+}
+
+export function fpOptions(fzGlobal, nanGlobal) {
+  const describe = (choice, fast, exact) => (choice === "exact" ? exact : fast);
+  const fallback = `${describe(fzGlobal, "忽略 FZ", "精确 FZ")}、${describe(nanGlobal, "快速 NaN", "精确 NaN")}`;
   return [
     ["default", "跟随", `跟随默认设置（${fallback}）`],
-    ["ignore", "忽略", "只记录 FZ，不清零：速度与普通浮点相同"],
-    ["exact", "精确", "按 ARM 精确清零非规格化数：结果一致，较慢"],
+    ["ignore", "快速", "FZ/DN 只记录不生效，NaN 结果只保证仍是 NaN：速度与普通浮点相同"],
+    ["exact", "精确", "按 ARM 精确模拟 FZ、DN 和 NaN 结果：结果一致，较慢"],
   ];
 }
 
@@ -189,6 +198,8 @@ export default function CachePage({
   // Older helpers report no FP settings; the controls stay hidden then.
   const fz = status?.fz;
   const fzGlobal = fzChoice(fz?.global);
+  const nan = status?.nan;
+  const nanGlobal = fzChoice(nan?.global);
   const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
   const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
   const [onlySelected, setOnlySelected] = useState(false);
@@ -197,7 +208,7 @@ export default function CachePage({
     (row) =>
       (!onlySelected || row.policy === "on") &&
       (!onlyRelevant || row.jobs || row.total || row.policy !== "default" ||
-        appFz(fz, row.package) !== "default") &&
+        appFp(fz, nan, row.package) !== "default") &&
       `${row.app?.name || ""} ${row.package}`
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -377,9 +388,10 @@ export default function CachePage({
                 <Gauge size={19} /> 浮点精度
               </h2>
               <p>
-                游戏、音视频和图像类应用常会打开 ARM 的 FZ（把极小的非规格化数清零）来提速。
-                LoongArch 没有这个模式，精确模拟要逐条检查，最多会慢十倍。忽略 FZ 时只记录这个设置、
-                不做清零：绝对值小于约 1e-38 的极小数值会保留原值，其他结果完全相同，这也是 box64 等转译器的做法。
+                游戏、音视频和图像类应用常会打开 ARM 的 FZ（把极小的非规格化数清零）和 DN（默认 NaN）。
+                LoongArch 没有这些模式，精确模拟要逐条检查，最多会慢十倍；乘加指令还要单独检查 NaN 才能得到和
+                ARM 一样的 NaN 位模式。快速模式只记录这些设置：极小数值（绝对值小于约 1e-38）保留原值，
+                NaN 结果仍是 NaN、只是位模式可能不同，其余结果完全相同，这也是 box64 等转译器的默认做法。
                 修改在应用下次启动时生效。
               </p>
             </div>
@@ -387,7 +399,7 @@ export default function CachePage({
           <div className="setting-row">
             <div>
               <strong>默认处理方式</strong>
-              <p>对没有单独设置的应用生效；个别应用可以在下方列表的“FZ”一栏单独设置。</p>
+              <p>FZ（非规格化数清零）。对没有单独设置的应用生效；个别应用可以在下方列表的“浮点”一栏单独设置。</p>
             </div>
             <Segmented
               label="FZ 的默认处理方式"
@@ -407,6 +419,30 @@ export default function CachePage({
               }
             />
           </div>
+          {nan && (
+            <div className="setting-row">
+              <div>
+                <strong>NaN 处理</strong>
+                <p>DN（默认 NaN）只记录不生效，乘加不再单独检查 NaN。只影响 NaN 结果的位模式。</p>
+              </div>
+              <Segmented
+                label="NaN 的默认处理方式"
+                value={nanGlobal === "exact" ? "exact" : "ignore"}
+                disabled={Boolean(busy)}
+                options={[
+                  ["ignore", "快速（推荐）", "NaN 结果只保证仍是 NaN，速度更快"],
+                  ["exact", "精确模拟", "NaN 位模式和 ARM 一致，开启 DN 或乘加较多的代码变慢"],
+                ]}
+                onChange={(value) =>
+                  act(
+                    "修改 NaN 默认处理方式",
+                    { action: "nan", value: value === "ignore" ? "default" : "exact" },
+                    "已保存，应用下次启动时生效",
+                  )
+                }
+              />
+            </div>
+          )}
         </section>
       )}
 
@@ -504,17 +540,19 @@ export default function CachePage({
                   />
                 </div>
                 <div className="cache-cell">
-                  <span className="cache-label">FZ</span>
+                  <span className="cache-label">浮点</span>
                   {fz ? (
                     <Segmented
-                      label={`${row.package} 的 FZ 处理方式`}
-                      value={appFz(fz, row.package)}
+                      label={`${row.package} 的浮点精度`}
+                      value={appFp(fz, nan, row.package)}
                       disabled={Boolean(busy) || !named}
-                      options={fzOptions(fzGlobal)}
+                      options={fpOptions(fzGlobal, nanGlobal)}
                       onChange={(value) =>
                         act(
-                          "修改应用 FZ 设置",
-                          { action: "fz-app", package: row.package, value },
+                          "修改应用浮点设置",
+                          nan
+                            ? { action: "fp-app", package: row.package, value }
+                            : { action: "fz-app", package: row.package, value },
                           "已保存，应用下次启动时生效",
                         )
                       }
@@ -588,7 +626,7 @@ export default function CachePage({
       )}
       <div className="subtle-note">
         <CircleHelp size={15} /> “优先”/“选中”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
-        清理 JIT 缓存需要先停止应用。FZ 设置在应用下次启动时生效。查看状态无需密码，修改需要管理员授权。
+        清理 JIT 缓存需要先停止应用。浮点设置在应用下次启动时生效。查看状态无需密码，修改需要管理员授权。
       </div>
     </>
   );

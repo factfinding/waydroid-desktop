@@ -22,6 +22,12 @@ class FzSettingsTests(unittest.TestCase):
                 berberis.ctl_words(action, params)
         self.assertEqual(berberis.helper_words(["manage", "fz-app", "com.a.b", "default"]),
                          ["fz-app", "com.a.b", "default"])
+        self.assertEqual(berberis.ctl_words("nan", {"value": "exact"}), ["nan", "exact"])
+        self.assertEqual(berberis.helper_words(["manage", "fp-app", "com.a.b", "ignore"]),
+                         ["fp-app", "com.a.b", "ignore"])
+        for action, params in (("nan", {"value": "fast"}), ("fp-app", {"value": "exact"})):
+            with self.assertRaises(ValueError, msg=(action, params)):
+                berberis.ctl_words(action, params)
         for argv in (["manage", "fz"], ["manage", "fz", "exact", "x"], ["manage", "fz-app", "com.a.b"]):
             with self.assertRaises(ValueError, msg=argv):
                 berberis.helper_words(argv)
@@ -80,6 +86,14 @@ class FzSettingsTests(unittest.TestCase):
                 self.assertEqual(run.call_args[0][0][-1], "")
                 self.assertNotIn("com.a.b", cfg.read_text() + base.read_text())
                 self.assertEqual(berberis.fz_settings(cfg.read_text()), {"global": "0", "apps": {}})
+                # fp-app sets FZ and NaN handling of one app together.
+                both = berberis.apply_fz(["fp-app", "com.A.b", "exact"], "RUNNING")
+                self.assertEqual(both["properties"], ["berberis.fz_ignore.com.a.b", "berberis.fast_nan.com.a.b"])
+                self.assertEqual(both["nan"]["apps"], {"com.a.b": "0"})
+                self.assertIn("berberis.fast_nan.com.a.b=0\n", base.read_text())
+                self.assertEqual(run.call_args[0][0][-3:], ["/system/bin/setprop", "berberis.fast_nan.com.a.b", "0"])
+                berberis.apply_fz(["nan", "exact"], "STOPPED")
+                self.assertEqual(berberis.fz_settings(cfg.read_text(), berberis.NAN_PROPERTY)["global"], "0")
 
 
 class CtlWordsTests(unittest.TestCase):

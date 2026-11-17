@@ -41,6 +41,9 @@ const BERBERIS = {
   // berberis.fz_ignore globally and per application.
   fz: { value: ["ignore", "exact", "default"] },
   "fz-app": { package: PACKAGE, value: ["ignore", "exact", "default"] },
+  // berberis.fast_nan globally; fp-app sets FZ and NaN handling of one app.
+  nan: { value: ["ignore", "exact", "default"] },
+  "fp-app": { package: PACKAGE, value: ["ignore", "exact", "default"] },
 };
 
 function validateBerberis(params) {

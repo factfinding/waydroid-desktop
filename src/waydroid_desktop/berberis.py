@@ -23,8 +23,9 @@ HELPER = "/usr/libexec/waydroid-desktop-berberis"
 LXC_ATTACH = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid", "--")
 LXC = (*LXC_ATTACH, "/system/bin/berberis_aot", "ctl")
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-ACTIONS = ("mode", "pause", "resume", "workers", "app", "clear", "rebuild", "fz", "fz-app")
-FP_ACTIONS = ("fz", "fz-app")
+ACTIONS = ("mode", "pause", "resume", "workers", "app", "clear", "rebuild", "fz", "fz-app", "nan",
+           "fp-app")
+FP_ACTIONS = ("fz", "fz-app", "nan", "fp-app")
 MAX_WORKERS = 4  # berberis::aot::kMaxCompileWorkers
 MODES = ("all", "selected")
 POLICIES = ("on", "off", "default")
@@ -34,15 +35,18 @@ SCOPES = ("aot", "jit", "all")
 # setting (globally: the translator default; per app: follow the global one).
 FZ_CHOICES = {"ignore": "1", "exact": "0", "default": None}
 FZ_PROPERTY = "berberis.fz_ignore"
+# berberis.fast_nan: NaN results may differ from Arm only in their bits
+# (FPCR.DN recorded but not applied, no FMA NaN-addend guard). Same choices.
+NAN_PROPERTY = "berberis.fast_nan"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 BASE_PROP = "/var/lib/waydroid/waydroid_base.prop"
 
 
-def fz_property(package=None):
+def fz_property(package=None, prop=FZ_PROPERTY):
     """Waydroid's ConfigParser lower-cases [properties] keys whenever it
     rewrites waydroid.cfg, so per-app keys are lower case; Berberis looks
     the package up in lower case as well."""
-    return FZ_PROPERTY + ("." + package.lower() if package else "")
+    return prop + ("." + package.lower() if package else "")
 
 
 def ctl_words(action, params):
@@ -50,7 +54,7 @@ def ctl_words(action, params):
     if not isinstance(params, dict):
         raise ValueError("参数必须是对象")
     package = params.get("package")
-    if action in ("app", "clear", "rebuild", "fz-app") and (
+    if action in ("app", "clear", "rebuild", "fz-app", "fp-app") and (
             not isinstance(package, str) or not PACKAGE.fullmatch(package)):
         raise ValueError("无效的 Android 包名")
     if action == "mode":
@@ -76,8 +80,10 @@ def ctl_words(action, params):
         return ["clear", package, scope] + (["stop"] if stop else [])
     if action in FP_ACTIONS:
         if params.get("value") not in FZ_CHOICES:
-            raise ValueError("无效的 FZ 设置")
-        return ["fz", params["value"]] if action == "fz" else ["fz-app", package, params["value"]]
+            raise ValueError("无效的浮点设置")
+        if action in ("fz", "nan"):
+            return [action, params["value"]]
+        return [action, package, params["value"]]
     raise ValueError("不支持的缓存操作")
 
 
@@ -130,10 +136,10 @@ def set_prop_line(text, name, value):
     return "".join(out)
 
 
-def fz_settings(cfg_text):
-    """The persisted FZ settings: {"global": "0"/"1"/None, "apps": {pkg: v}}."""
+def fz_settings(cfg_text, prop=FZ_PROPERTY):
+    """The persisted settings of `prop`: {"global": "0"/"1"/None, "apps": {pkg: v}}."""
     result, section = {"global": None, "apps": {}}, None
-    prefix = FZ_PROPERTY + "."
+    prefix = prop + "."
     for line in cfg_text.splitlines():
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -141,7 +147,7 @@ def fz_settings(cfg_text):
         elif section == "properties" and "=" in stripped and not stripped.startswith(("#", ";")):
             key, value = (part.strip() for part in stripped.split("=", 1))
             key = key.lower()
-            if key == FZ_PROPERTY:
+            if key == prop:
                 result["global"] = value
             elif key.startswith(prefix) and PACKAGE.fullmatch(key[len(prefix):]):
                 result["apps"][key[len(prefix):]] = value
@@ -166,25 +172,42 @@ def read_text(path):
         return file.read()
 
 
+def fp_properties(words):
+    """The properties one FP request sets: fz, nan (global), fz-app, or
+    fp-app (both FZ and NaN handling of one application)."""
+    action = words[0]
+    package = words[1] if action in ("fz-app", "fp-app") else None
+    props = {"fz": [FZ_PROPERTY], "fz-app": [FZ_PROPERTY], "nan": [NAN_PROPERTY],
+             "fp-app": [FZ_PROPERTY, NAN_PROPERTY]}[action]
+    return [fz_property(package, prop) for prop in props]
+
+
+def fp_status(cfg_text):
+    return {"fz": fz_settings(cfg_text), "nan": fz_settings(cfg_text, NAN_PROPERTY)}
+
+
 def apply_fz(words, state):
-    """Persists one FZ setting and, when Android runs, sets the live property.
-    Apps read it when they start."""
-    package = words[1] if words[0] == "fz-app" else None
+    """Persists one FP setting and, when Android runs, sets the live
+    properties. Apps read them when they start."""
     value = FZ_CHOICES[words[-1]]
-    name = fz_property(package)
+    names = fp_properties(words)
     for path, edit in ((CFG, set_cfg_property), (BASE_PROP, set_prop_line)):
         if not os.path.exists(path):
             raise RuntimeError("找不到 Waydroid 配置：" + path)
         text = read_text(path)
-        changed = edit(text, name, value)
+        changed = text
+        for name in names:
+            changed = edit(changed, name, value)
         if changed != text:
             replace_file(path, changed)
-    live = False
-    if state == "RUNNING":
-        result = subprocess.run([*LXC_ATTACH, "/system/bin/setprop", name, value or ""],
-                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-        live = result.returncode == 0
-    return {"ok": True, "property": name, "value": value, "live": live, "fz": fz_settings(read_text(CFG))}
+    live = state == "RUNNING"
+    if live:
+        for name in names:
+            result = subprocess.run([*LXC_ATTACH, "/system/bin/setprop", name, value or ""],
+                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            live &= result.returncode == 0
+    return {"ok": True, "properties": names, "property": names[0], "value": value, "live": live,
+            **fp_status(read_text(CFG))}
 
 
 def parse(output):
@@ -259,9 +282,9 @@ def helper_words(argv):
         params.update(package=words[1], policy=words[2])
     elif action == "clear" and len(words) in (3, 4) and (len(words) == 3 or words[3] == "stop"):
         params.update(package=words[1], scope=words[2], stop=len(words) == 4)
-    elif action == "fz" and len(words) == 2:
+    elif action in ("fz", "nan") and len(words) == 2:
         params["value"] = words[1]
-    elif action == "fz-app" and len(words) == 3:
+    elif action in ("fz-app", "fp-app") and len(words) == 3:
         params.update(package=words[1], value=words[2])
     else:
         raise ValueError("无效的缓存操作参数")
@@ -296,7 +319,7 @@ def privileged_main(argv):
             raise RuntimeError("当前 Android 镜像的 Berberis 不支持缓存管理，请更新镜像或翻译库")
         value = json.loads(output)  # Never forward anything but the service's JSON.
         if words == ["status"] and isinstance(value, dict) and os.path.exists(CFG):
-            value["fz"] = fz_settings(read_text(CFG))
+            value.update(fp_status(read_text(CFG)))
             output = json.dumps(value, ensure_ascii=False)
         print(output, flush=True)
         return 0 if result.returncode == 0 else 1
