@@ -186,6 +186,9 @@ export default function CachePage({
     });
 
   const aot = status?.aot;
+  // Older helpers report no FP settings; the controls stay hidden then.
+  const fz = status?.fz;
+  const fzGlobal = fzChoice(fz?.global);
   const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
   const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
   const [onlySelected, setOnlySelected] = useState(false);
@@ -200,9 +203,6 @@ export default function CachePage({
         .includes(search.toLowerCase()),
   );
   const disabled = Boolean(busy) || !aot;
-  // Older helpers report no FP settings; the controls stay hidden then.
-  const fz = status?.fz;
-  const fzGlobal = fzChoice(fz?.global);
   // Older translation libraries report only "active".
   const running = aot?.running || (aot?.active ? [aot.active] : []);
 
