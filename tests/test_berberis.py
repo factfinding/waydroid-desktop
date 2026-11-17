@@ -9,6 +9,79 @@ from waydroid_desktop import berberis, distributions, doctor
 from test_core import compatible, states
 
 
+class FzSettingsTests(unittest.TestCase):
+    CFG = "[waydroid]\narch = loongarch64\n\n[properties]\nberberis.unified_native = 1\nberberis.native_fz = 1\n\n"
+
+    def test_words(self):
+        self.assertEqual(berberis.ctl_words("fz", {"value": "exact"}), ["fz", "exact"])
+        self.assertEqual(berberis.ctl_words("fz-app", {"package": "com.miHoYo.ys", "value": "ignore"}),
+                         ["fz-app", "com.miHoYo.ys", "ignore"])
+        for action, params in (("fz", {"value": "fast"}), ("fz", {}), ("fz-app", {"value": "exact"}),
+                               ("fz-app", {"package": "x;id", "value": "exact"})):
+            with self.assertRaises(ValueError, msg=(action, params)):
+                berberis.ctl_words(action, params)
+        self.assertEqual(berberis.helper_words(["manage", "fz-app", "com.a.b", "default"]),
+                         ["fz-app", "com.a.b", "default"])
+        for argv in (["manage", "fz"], ["manage", "fz", "exact", "x"], ["manage", "fz-app", "com.a.b"]):
+            with self.assertRaises(ValueError, msg=argv):
+                berberis.helper_words(argv)
+
+    def test_property_names_are_lower_case(self):
+        self.assertEqual(berberis.fz_property(), "berberis.fz_ignore")
+        self.assertEqual(berberis.fz_property("com.miHoYo.ys.bilibili"),
+                         "berberis.fz_ignore.com.mihoyo.ys.bilibili")
+
+    def test_cfg_edits_only_the_key(self):
+        name = berberis.fz_property("com.miHoYo.ys")
+        added = berberis.set_cfg_property(self.CFG, name, "0")
+        self.assertIn(name + " = 0\n", added)
+        self.assertTrue(added.startswith("[waydroid]\narch = loongarch64\n"))
+        changed = berberis.set_cfg_property(added.replace(name, name.upper()), name, "1")
+        self.assertEqual(changed.count("fz_ignore"), 1)
+        self.assertIn(name + " = 1\n", changed)
+        self.assertEqual(berberis.set_cfg_property(changed, name, None).count("fz_ignore"), 0)
+        self.assertEqual(berberis.fz_settings(changed), {"global": None, "apps": {"com.mihoyo.ys": "1"}})
+        # A key inside another section is not a property.
+        other = "[waydroid]\nberberis.fz_ignore = 0\n"
+        result = berberis.set_cfg_property(other, "berberis.fz_ignore", "1")
+        self.assertEqual(result, other + "[properties]\nberberis.fz_ignore = 1\n")
+        self.assertEqual(berberis.fz_settings(result)["global"], "1")
+        # Before a following section, and without a final newline.
+        later = "[properties]\na = 1\n[other]\nb = 2"
+        self.assertEqual(berberis.set_cfg_property(later, "berberis.fz_ignore", "0"),
+                         "[properties]\na = 1\nberberis.fz_ignore = 0\n[other]\nb = 2")
+
+    def test_prop_file_edits(self):
+        base = "ro.a=1\nberberis.native_fz=1"
+        added = berberis.set_prop_line(base, "berberis.fz_ignore", "0")
+        self.assertEqual(added, "ro.a=1\nberberis.native_fz=1\nberberis.fz_ignore=0\n")
+        self.assertEqual(berberis.set_prop_line(added, "berberis.fz_ignore", "1"),
+                         "ro.a=1\nberberis.native_fz=1\nberberis.fz_ignore=1\n")
+        self.assertEqual(berberis.set_prop_line(added, "berberis.fz_ignore", None),
+                         "ro.a=1\nberberis.native_fz=1\n")
+
+    def test_helper_persists_without_android_and_sets_live_property_when_running(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg, base = Path(directory, "waydroid.cfg"), Path(directory, "waydroid_base.prop")
+            cfg.write_text(self.CFG)
+            base.write_text("ro.a=1\n")
+            with patch.object(berberis, "CFG", str(cfg)), patch.object(berberis, "BASE_PROP", str(base)), \
+                    patch.object(berberis.subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, "", "")
+                stopped = berberis.apply_fz(["fz-app", "com.A.b", "exact"], "STOPPED")
+                run.assert_not_called()
+                self.assertFalse(stopped["live"])
+                self.assertEqual(stopped["fz"]["apps"], {"com.a.b": "0"})
+                self.assertIn("berberis.fz_ignore.com.a.b=0\n", base.read_text())
+                running = berberis.apply_fz(["fz", "exact"], "RUNNING")
+                self.assertTrue(running["live"])
+                self.assertEqual(run.call_args[0][0][-3:], ["/system/bin/setprop", "berberis.fz_ignore", "0"])
+                berberis.apply_fz(["fz-app", "com.A.b", "default"], "RUNNING")
+                self.assertEqual(run.call_args[0][0][-1], "")
+                self.assertNotIn("com.a.b", cfg.read_text() + base.read_text())
+                self.assertEqual(berberis.fz_settings(cfg.read_text()), {"global": "0", "apps": {}})
+
+
 class CtlWordsTests(unittest.TestCase):
     def test_valid_requests_map_to_fixed_words(self):
         cases = [

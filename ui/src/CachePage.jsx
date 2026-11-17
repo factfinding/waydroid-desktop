@@ -4,6 +4,7 @@ import {
   CircleHelp,
   Cpu,
   Database,
+  Gauge,
   Grid2X2,
   HardDrive,
   ListFilter,
@@ -104,6 +105,25 @@ export function policyOptions(mode) {
       ];
 }
 
+// berberis.fz_ignore as persisted: "1" ignore, "0" exact, unset default.
+export function fzChoice(value) {
+  return value === "1" ? "ignore" : value === "0" ? "exact" : "default";
+}
+
+// Per-app keys are lower case (Waydroid's ConfigParser lower-cases them).
+export function appFz(fz, pkg) {
+  return fzChoice(fz?.apps?.[String(pkg).toLowerCase()]);
+}
+
+export function fzOptions(globalChoice) {
+  const fallback = globalChoice === "exact" ? "精确模拟" : "忽略 FZ";
+  return [
+    ["default", "跟随", `跟随默认设置（${fallback}）`],
+    ["ignore", "忽略", "只记录 FZ，不清零：速度与普通浮点相同"],
+    ["exact", "精确", "按 ARM 精确清零非规格化数：结果一致，较慢"],
+  ];
+}
+
 export default function CachePage({
   api,
   boot,
@@ -173,12 +193,16 @@ export default function CachePage({
   const visible = rows.filter(
     (row) =>
       (!onlySelected || row.policy === "on") &&
-      (!onlyRelevant || row.jobs || row.total || row.policy !== "default") &&
+      (!onlyRelevant || row.jobs || row.total || row.policy !== "default" ||
+        appFz(fz, row.package) !== "default") &&
       `${row.app?.name || ""} ${row.package}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
   const disabled = Boolean(busy) || !aot;
+  // Older helpers report no FP settings; the controls stay hidden then.
+  const fz = status?.fz;
+  const fzGlobal = fzChoice(fz?.global);
   // Older translation libraries report only "active".
   const running = aot?.running || (aot?.active ? [aot.active] : []);
 
@@ -345,6 +369,47 @@ export default function CachePage({
         </div>
       </section>
 
+      {fz && (
+        <section className="panel settings-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>
+                <Gauge size={19} /> 浮点精度
+              </h2>
+              <p>
+                游戏、音视频和图像类应用常会打开 ARM 的 FZ（把极小的非规格化数清零）来提速。
+                LoongArch 没有这个模式，精确模拟要逐条检查，最多会慢十倍。忽略 FZ 时只记录这个设置、
+                不做清零：绝对值小于约 1e-38 的极小数值会保留原值，其他结果完全相同，这也是 box64 等转译器的做法。
+                修改在应用下次启动时生效。
+              </p>
+            </div>
+          </div>
+          <div className="setting-row">
+            <div>
+              <strong>默认处理方式</strong>
+              <p>对没有单独设置的应用生效；个别应用可以在下方列表的“FZ”一栏单独设置。</p>
+            </div>
+            <Segmented
+              label="FZ 的默认处理方式"
+              value={fzGlobal === "exact" ? "exact" : "ignore"}
+              disabled={Boolean(busy)}
+              options={[
+                ["ignore", "忽略 FZ（推荐）", "只记录，不清零，速度与普通浮点相同"],
+                ["exact", "精确模拟", "和 ARM 完全一致地清零，开启 FZ 的代码明显变慢"],
+              ]}
+              onChange={(value) =>
+                act(
+                  "修改 FZ 默认处理方式",
+                  // The translator default is to ignore FZ: store nothing for it.
+                  { action: "fz", value: value === "ignore" ? "default" : "exact" },
+                  "已保存，应用下次启动时生效",
+                )
+              }
+            />
+          </div>
+        </section>
+      )}
+
       <div className="apps-toolbar">
         <label className="search">
           <Search size={18} />
@@ -439,6 +504,26 @@ export default function CachePage({
                   />
                 </div>
                 <div className="cache-cell">
+                  <span className="cache-label">FZ</span>
+                  {fz ? (
+                    <Segmented
+                      label={`${row.package} 的 FZ 处理方式`}
+                      value={appFz(fz, row.package)}
+                      disabled={Boolean(busy) || !named}
+                      options={fzOptions(fzGlobal)}
+                      onChange={(value) =>
+                        act(
+                          "修改应用 FZ 设置",
+                          { action: "fz-app", package: row.package, value },
+                          "已保存，应用下次启动时生效",
+                        )
+                      }
+                    />
+                  ) : (
+                    <strong>—</strong>
+                  )}
+                </div>
+                <div className="cache-cell">
                   <span className="cache-label">AOT</span>
                   <strong>
                     {row.jobs ? `${row.published}/${row.jobs}` : "—"}{" "}
@@ -503,7 +588,7 @@ export default function CachePage({
       )}
       <div className="subtle-note">
         <CircleHelp size={15} /> “优先”/“选中”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
-        清理 JIT 缓存需要先停止应用。查看状态无需密码，修改需要管理员授权。
+        清理 JIT 缓存需要先停止应用。FZ 设置在应用下次启动时生效。查看状态无需密码，修改需要管理员授权。
       </div>
     </>
   );

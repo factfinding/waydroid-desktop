@@ -52,6 +52,9 @@ test("translation-cache requests use a fixed vocabulary", () => {
     { action: "clear", package: "com.a.b", scope: "jit", stop: true },
     { action: "clear", package: "com.a.b" },
     { action: "rebuild", package: "com.a.b" },
+    { action: "fz", value: "exact" },
+    { action: "fz", value: "default" },
+    { action: "fz-app", package: "com.miHoYo.ys", value: "ignore" },
   ])
     assert.doesNotThrow(() => validate("berberis", params), JSON.stringify(params));
   for (const params of [
@@ -73,6 +76,11 @@ test("translation-cache requests use a fixed vocabulary", () => {
     { action: "clear", package: "com.a.b", scope: "everything" },
     { action: "clear", package: "com.a.b", stop: "yes" },
     { action: "rebuild", package: ["com.a.b"] },
+    { action: "fz" },
+    { action: "fz", value: "fast" },
+    { action: "fz", value: "exact", package: "com.a.b" },
+    { action: "fz-app", value: "exact" },
+    { action: "fz-app", package: "com.a.b;id", value: "exact" },
   ])
     assert.throws(() => validate("berberis", params), JSON.stringify(params));
   assert.doesNotThrow(() => validate("berberis-status", {}));

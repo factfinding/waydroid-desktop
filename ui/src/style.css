@@ -1539,7 +1539,7 @@ progress {
 }
 .cache-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.6fr) auto minmax(120px, 1fr) minmax(70px, 0.5fr) auto;
+  grid-template-columns: minmax(180px, 1.6fr) auto auto minmax(110px, 1fr) minmax(70px, 0.5fr) auto;
   align-items: center;
   gap: 14px;
   padding: 11px 16px;

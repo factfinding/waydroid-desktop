@@ -38,6 +38,9 @@ const BERBERIS = {
   app: { package: PACKAGE, policy: ["on", "off", "default"] },
   clear: { package: PACKAGE, scope: ["aot", "jit", "all"], stop: "boolean" },
   rebuild: { package: PACKAGE },
+  // berberis.fz_ignore globally and per application.
+  fz: { value: ["ignore", "exact", "default"] },
+  "fz-app": { package: PACKAGE, value: ["ignore", "exact", "default"] },
 };
 
 function validateBerberis(params) {
