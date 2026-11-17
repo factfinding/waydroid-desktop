@@ -43,6 +43,8 @@ const BERBERIS = {
   "fz-app": { package: PACKAGE, value: ["ignore", "exact", "default"] },
   // berberis.fast_nan globally; fp-app sets FZ and NaN handling of one app.
   nan: { value: ["ignore", "exact", "default"] },
+  // berberis.fast_estimate globally; fp-app also sets it for one app.
+  estimate: { value: ["ignore", "exact", "default"] },
   "fp-app": { package: PACKAGE, value: ["ignore", "exact", "default"] },
 };
 

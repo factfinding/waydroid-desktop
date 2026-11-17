@@ -56,6 +56,7 @@ test("translation-cache requests use a fixed vocabulary", () => {
     { action: "fz", value: "default" },
     { action: "fz-app", package: "com.miHoYo.ys", value: "ignore" },
     { action: "nan", value: "exact" },
+    { action: "estimate", value: "default" },
     { action: "fp-app", package: "com.miHoYo.ys", value: "default" },
   ])
     assert.doesNotThrow(() => validate("berberis", params), JSON.stringify(params));
@@ -84,6 +85,8 @@ test("translation-cache requests use a fixed vocabulary", () => {
     { action: "fz-app", value: "exact" },
     { action: "fz-app", package: "com.a.b;id", value: "exact" },
     { action: "nan", value: "fast" },
+    { action: "estimate", value: "on" },
+    { action: "estimate", package: "com.a.b", value: "exact" },
     { action: "fp-app", value: "exact" },
     { action: "fp-app", package: "com.a.b", value: "exact", extra: 1 },
   ])

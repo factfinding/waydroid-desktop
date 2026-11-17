@@ -115,21 +115,25 @@ export function appFz(fz, pkg) {
   return fzChoice(fz?.apps?.[String(pkg).toLowerCase()]);
 }
 
-// One per-app choice covers both FZ and NaN handling; "custom" when they
-// were set apart (e.g. by hand), which the segmented control shows unselected.
-export function appFp(fz, nan, pkg) {
-  const a = appFz(fz, pkg);
-  const b = appFz(nan, pkg);
-  return a === b ? a : "custom";
+// One per-app choice covers FZ, NaN and estimate handling; "custom" when
+// they were set apart (e.g. by hand), which the segmented control shows
+// unselected. Settings the helper does not report (older helpers) are ignored.
+export function appFp(fz, nan, pkg, estimate) {
+  const choices = [fz, nan, estimate].filter(Boolean).map((settings) => appFz(settings, pkg));
+  return choices.every((choice) => choice === choices[0]) ? choices[0] : "custom";
 }
 
-export function fpOptions(fzGlobal, nanGlobal) {
+export function fpOptions(fzGlobal, nanGlobal, estimateGlobal) {
   const describe = (choice, fast, exact) => (choice === "exact" ? exact : fast);
-  const fallback = `${describe(fzGlobal, "忽略 FZ", "精确 FZ")}、${describe(nanGlobal, "快速 NaN", "精确 NaN")}`;
+  const fallback = [
+    describe(fzGlobal, "忽略 FZ", "精确 FZ"),
+    describe(nanGlobal, "快速 NaN", "精确 NaN"),
+    ...(estimateGlobal === undefined ? [] : [describe(estimateGlobal, "精确倒数", "ARM 估算值")]),
+  ].join("、");
   return [
     ["default", "跟随", `跟随默认设置（${fallback}）`],
-    ["ignore", "快速", "FZ/DN 只记录不生效，NaN 结果只保证仍是 NaN：速度与普通浮点相同"],
-    ["exact", "精确", "按 ARM 精确模拟 FZ、DN 和 NaN 结果：结果一致，较慢"],
+    ["ignore", "快速", "FZ/DN 只记录不生效，NaN 结果只保证仍是 NaN，倒数估算直接算精确值：速度与普通浮点相同"],
+    ["exact", "精确", "按 ARM 精确模拟 FZ、DN、NaN 结果和倒数估算值：结果一致，较慢"],
   ];
 }
 
@@ -200,6 +204,8 @@ export default function CachePage({
   const fzGlobal = fzChoice(fz?.global);
   const nan = status?.nan;
   const nanGlobal = fzChoice(nan?.global);
+  const estimate = status?.estimate;
+  const estimateGlobal = estimate ? fzChoice(estimate.global) : undefined;
   const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
   const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
   const [onlySelected, setOnlySelected] = useState(false);
@@ -208,7 +214,7 @@ export default function CachePage({
     (row) =>
       (!onlySelected || row.policy === "on") &&
       (!onlyRelevant || row.jobs || row.total || row.policy !== "default" ||
-        appFp(fz, nan, row.package) !== "default") &&
+        appFp(fz, nan, row.package, estimate) !== "default") &&
       `${row.app?.name || ""} ${row.package}`
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -392,6 +398,8 @@ export default function CachePage({
                 LoongArch 没有这些模式，精确模拟要逐条检查，最多会慢十倍；乘加指令还要单独检查 NaN 才能得到和
                 ARM 一样的 NaN 位模式。快速模式只记录这些设置：极小数值（绝对值小于约 1e-38）保留原值，
                 NaN 结果仍是 NaN、只是位模式可能不同，其余结果完全相同，这也是 box64 等转译器的默认做法。
+                倒数和平方根倒数估算（FRECPE/FRSQRTE）在快速模式下直接算出精确值，比 ARM 的估算值更准，
+                但位模式不同。
                 修改在应用下次启动时生效。
               </p>
             </div>
@@ -437,6 +445,33 @@ export default function CachePage({
                   act(
                     "修改 NaN 默认处理方式",
                     { action: "nan", value: value === "ignore" ? "default" : "exact" },
+                    "已保存，应用下次启动时生效",
+                  )
+                }
+              />
+            </div>
+          )}
+          {estimate && (
+            <div className="setting-row">
+              <div>
+                <strong>倒数估算</strong>
+                <p>
+                  ARM 的 FRECPE/FRSQRTE 只给出约 8 位精度的估算值，通常再经牛顿迭代修正。LoongArch
+                  没有对应指令，查表模拟较慢；快速模式直接算出精确的倒数和平方根倒数。
+                </p>
+              </div>
+              <Segmented
+                label="倒数估算的默认处理方式"
+                value={estimateGlobal === "exact" ? "exact" : "ignore"}
+                disabled={Boolean(busy)}
+                options={[
+                  ["ignore", "精确值（推荐）", "比 ARM 估算值更准，位模式不同，速度更快"],
+                  ["exact", "ARM 估算值", "和 ARM 位模式一致，大量使用估算的代码变慢"],
+                ]}
+                onChange={(value) =>
+                  act(
+                    "修改倒数估算默认处理方式",
+                    { action: "estimate", value: value === "ignore" ? "default" : "exact" },
                     "已保存，应用下次启动时生效",
                   )
                 }
@@ -544,9 +579,9 @@ export default function CachePage({
                   {fz ? (
                     <Segmented
                       label={`${row.package} 的浮点精度`}
-                      value={appFp(fz, nan, row.package)}
+                      value={appFp(fz, nan, row.package, estimate)}
                       disabled={Boolean(busy) || !named}
-                      options={fpOptions(fzGlobal, nanGlobal)}
+                      options={fpOptions(fzGlobal, nanGlobal, estimateGlobal)}
                       onChange={(value) =>
                         act(
                           "修改应用浮点设置",

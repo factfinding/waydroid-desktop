@@ -44,7 +44,7 @@ python3 scripts/build-deb.py --waydroid-source ../waydroid \
 waydroid-desktop
 ```
 
-生成 `dist/waydroid-desktop_0.5.0_loong64.deb`，包含 Electron 运行库、前端资源和
+生成 `dist/waydroid-desktop_0.6.0_loong64.deb`，包含 Electron 运行库、前端资源和
 固定提交的 Waydroid 宿主包。Electron 来自
 [darkyzhou/electron-loong64](https://github.com/darkyzhou/electron-loong64/releases/tag/v43.7.7)
 社区构建，非 Electron 官方 LoongArch 二进制；版本、URL 和 SHA-256 固定在
@@ -52,7 +52,7 @@ waydroid-desktop
 glibc >= 2.38 和 LSX；跨发行版还需要验证共享库与 Chromium 沙箱支持。
 不添加 `--no-sandbox` 或安装 setuid Chromium 助手。
 
-省略 `--electron-zip` 可构建 `waydroid-desktop_0.5.0_all.deb` 原生 GTK 版本。
+省略 `--electron-zip` 可构建 `waydroid-desktop_0.6.0_all.deb` 原生 GTK 版本。
 `all` 仅表示 Python 前端不含本机二进制；Android 镜像仍严格限定 LoongArch64。
 安装完整版本后可用 `waydroid-desktop --gtk` 打开原生前端；
 `waydroid-desktop --software-ui` 仅关闭 Electron 的 GPU 加速，不改变 Android 渲染配置。
@@ -96,7 +96,7 @@ AOSC 的 dpkg 架构名是 `loongarch64`，软件包名也与 Debian 不同，�
 python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
     --runtime-deb ../release-waydroid-1.6.3-2/waydroid_1.6.3-2~pre20260811T115957Z_noarch.deb \
     --electron-zip build/electron/electron-v43.7.7-linux-loong64.zip
-# 生成 dist/waydroid-desktop_0.5.0_aosc_loongarch64.deb；在 AOSC 上：
+# 生成 dist/waydroid-desktop_0.6.0_aosc_loongarch64.deb；在 AOSC 上：
 ./install.sh
 ```
 

@@ -24,8 +24,9 @@ LXC_ATTACH = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc
 LXC = (*LXC_ATTACH, "/system/bin/berberis_aot", "ctl")
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 ACTIONS = ("mode", "pause", "resume", "workers", "app", "clear", "rebuild", "fz", "fz-app", "nan",
-           "fp-app")
-FP_ACTIONS = ("fz", "fz-app", "nan", "fp-app")
+           "estimate", "fp-app")
+GLOBAL_FP_ACTIONS = ("fz", "nan", "estimate")
+FP_ACTIONS = (*GLOBAL_FP_ACTIONS, "fz-app", "fp-app")
 MAX_WORKERS = 4  # berberis::aot::kMaxCompileWorkers
 MODES = ("all", "selected")
 POLICIES = ("on", "off", "default")
@@ -38,6 +39,9 @@ FZ_PROPERTY = "berberis.fz_ignore"
 # berberis.fast_nan: NaN results may differ from Arm only in their bits
 # (FPCR.DN recorded but not applied, no FMA NaN-addend guard). Same choices.
 NAN_PROPERTY = "berberis.fast_nan"
+# berberis.fast_estimate: FRECPE/FRSQRTE return the host's full-precision
+# 1/x and 1/sqrt(x) instead of Arm's 8-bit estimate. Same choices.
+ESTIMATE_PROPERTY = "berberis.fast_estimate"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 BASE_PROP = "/var/lib/waydroid/waydroid_base.prop"
 
@@ -81,7 +85,7 @@ def ctl_words(action, params):
     if action in FP_ACTIONS:
         if params.get("value") not in FZ_CHOICES:
             raise ValueError("无效的浮点设置")
-        if action in ("fz", "nan"):
+        if action in GLOBAL_FP_ACTIONS:
             return [action, params["value"]]
         return [action, package, params["value"]]
     raise ValueError("不支持的缓存操作")
@@ -173,17 +177,19 @@ def read_text(path):
 
 
 def fp_properties(words):
-    """The properties one FP request sets: fz, nan (global), fz-app, or
-    fp-app (both FZ and NaN handling of one application)."""
+    """The properties one FP request sets: fz, nan, estimate (global),
+    fz-app, or fp-app (FZ, NaN and estimate handling of one application)."""
     action = words[0]
     package = words[1] if action in ("fz-app", "fp-app") else None
     props = {"fz": [FZ_PROPERTY], "fz-app": [FZ_PROPERTY], "nan": [NAN_PROPERTY],
-             "fp-app": [FZ_PROPERTY, NAN_PROPERTY]}[action]
+             "estimate": [ESTIMATE_PROPERTY],
+             "fp-app": [FZ_PROPERTY, NAN_PROPERTY, ESTIMATE_PROPERTY]}[action]
     return [fz_property(package, prop) for prop in props]
 
 
 def fp_status(cfg_text):
-    return {"fz": fz_settings(cfg_text), "nan": fz_settings(cfg_text, NAN_PROPERTY)}
+    return {"fz": fz_settings(cfg_text), "nan": fz_settings(cfg_text, NAN_PROPERTY),
+            "estimate": fz_settings(cfg_text, ESTIMATE_PROPERTY)}
 
 
 def apply_fz(words, state):
@@ -282,7 +288,7 @@ def helper_words(argv):
         params.update(package=words[1], policy=words[2])
     elif action == "clear" and len(words) in (3, 4) and (len(words) == 3 or words[3] == "stop"):
         params.update(package=words[1], scope=words[2], stop=len(words) == 4)
-    elif action in ("fz", "nan") and len(words) == 2:
+    elif action in GLOBAL_FP_ACTIONS and len(words) == 2:
         params["value"] = words[1]
     elif action in ("fz-app", "fp-app") and len(words) == 3:
         params.update(package=words[1], value=words[2])

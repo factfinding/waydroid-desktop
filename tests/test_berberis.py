@@ -23,6 +23,9 @@ class FzSettingsTests(unittest.TestCase):
         self.assertEqual(berberis.helper_words(["manage", "fz-app", "com.a.b", "default"]),
                          ["fz-app", "com.a.b", "default"])
         self.assertEqual(berberis.ctl_words("nan", {"value": "exact"}), ["nan", "exact"])
+        self.assertEqual(berberis.ctl_words("estimate", {"value": "default"}),
+                         ["estimate", "default"])
+        self.assertEqual(berberis.helper_words(["manage", "estimate", "exact"]), ["estimate", "exact"])
         self.assertEqual(berberis.helper_words(["manage", "fp-app", "com.a.b", "ignore"]),
                          ["fp-app", "com.a.b", "ignore"])
         for action, params in (("nan", {"value": "fast"}), ("fp-app", {"value": "exact"})):
@@ -88,12 +91,19 @@ class FzSettingsTests(unittest.TestCase):
                 self.assertEqual(berberis.fz_settings(cfg.read_text()), {"global": "0", "apps": {}})
                 # fp-app sets FZ and NaN handling of one app together.
                 both = berberis.apply_fz(["fp-app", "com.A.b", "exact"], "RUNNING")
-                self.assertEqual(both["properties"], ["berberis.fz_ignore.com.a.b", "berberis.fast_nan.com.a.b"])
+                self.assertEqual(both["properties"], ["berberis.fz_ignore.com.a.b", "berberis.fast_nan.com.a.b",
+                                                      "berberis.fast_estimate.com.a.b"])
                 self.assertEqual(both["nan"]["apps"], {"com.a.b": "0"})
+                self.assertEqual(both["estimate"]["apps"], {"com.a.b": "0"})
+                self.assertIn("berberis.fast_estimate.com.a.b=0\n", base.read_text())
                 self.assertIn("berberis.fast_nan.com.a.b=0\n", base.read_text())
-                self.assertEqual(run.call_args[0][0][-3:], ["/system/bin/setprop", "berberis.fast_nan.com.a.b", "0"])
+                self.assertEqual(run.call_args[0][0][-3:],
+                                 ["/system/bin/setprop", "berberis.fast_estimate.com.a.b", "0"])
                 berberis.apply_fz(["nan", "exact"], "STOPPED")
                 self.assertEqual(berberis.fz_settings(cfg.read_text(), berberis.NAN_PROPERTY)["global"], "0")
+                berberis.apply_fz(["estimate", "exact"], "STOPPED")
+                self.assertEqual(
+                    berberis.fz_settings(cfg.read_text(), berberis.ESTIMATE_PROPERTY)["global"], "0")
 
 
 class CtlWordsTests(unittest.TestCase):
