@@ -18,6 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { formatDuration } from "./duration.mjs";
 
 export function formatBytes(value) {
   if (!value) return "0 B";
@@ -368,7 +369,9 @@ export default function CachePage({
                   <LoaderCircle size={15} className="spin" /> 正在编译{" "}
                   <strong>{task.packages.join("、") || basename(task.path)}</strong> 的{" "}
                   {basename(task.path)}
-                  {task.rebuild ? "（重新编译）" : ""} · CPU {task.cpu}/{task.budget} 秒
+                  {task.rebuild ? "（重新编译）" : ""}
+                  {Number.isFinite(task.elapsed) ? ` · 已运行 ${formatDuration(task.elapsed)}` : ""}
+                  {` · CPU ${formatDuration(task.cpu)}，上限 ${formatDuration(task.budget)}`}
                 </span>
               ))}
             </span>
