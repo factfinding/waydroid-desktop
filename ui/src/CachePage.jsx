@@ -55,6 +55,8 @@ export function cacheRows(status, apps) {
         queued: 0,
         failed: 0,
         no_entry: 0,
+        profile_waiting: 0,
+        profile_offsets: 0,
         private_bytes: 0,
         failures: [],
         jit: size,
@@ -612,6 +614,14 @@ export default function CachePage({
                     {row.no_entry > 0 && (
                       <span className="badge" title={`没有可静态发现的函数入口，运行时使用 JIT：\n${reasons}`}>
                         无入口 {row.no_entry}
+                      </span>
+                    )}
+                    {row.profile_waiting > 0 && (
+                      <span
+                        className="badge"
+                        title={`代码超过 32 MiB 的库只编译实际运行过的函数：运行时收集到 1024 个函数位置后才开始编译，之前使用 JIT。已收集 ${row.profile_offsets || 0} 个。`}
+                      >
+                        等待 profile {row.profile_waiting}
                       </span>
                     )}
                     {!row.compile && row.jobs > 0 && <span className="badge">未启用</span>}
