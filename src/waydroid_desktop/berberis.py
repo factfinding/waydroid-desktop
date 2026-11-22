@@ -24,7 +24,10 @@ LXC_ATTACH = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc
 LXC = (*LXC_ATTACH, "/system/bin/berberis_aot", "ctl")
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 ACTIONS = ("mode", "pause", "resume", "workers", "app", "clear", "rebuild", "fz", "fz-app", "nan",
-           "estimate", "fp-app")
+           "estimate", "fp-app", "system", "system-rebuild", "system-clear")
+# The guest system libraries (libc, libm, the guest linker, ...) that every ARM
+# application loads: `ctl system on|off`, `ctl rebuild system`, `ctl clear system`.
+SYSTEM_ACTIONS = {"system-rebuild": ["rebuild", "system"], "system-clear": ["clear", "system"]}
 GLOBAL_FP_ACTIONS = ("fz", "nan", "estimate")
 FP_ACTIONS = (*GLOBAL_FP_ACTIONS, "fz-app", "fp-app")
 MAX_WORKERS = 4  # berberis::aot::kMaxCompileWorkers
@@ -65,6 +68,14 @@ def ctl_words(action, params):
         if params.get("mode") not in MODES:
             raise ValueError("无效的编译模式")
         return ["mode", params["mode"]]
+    if action == "system":
+        if params.get("value") not in ("on", "off"):
+            raise ValueError("无效的系统库编译设置")
+        return ["system", params["value"]]
+    if action in SYSTEM_ACTIONS:
+        if params:
+            raise ValueError("无效的缓存操作参数")
+        return list(SYSTEM_ACTIONS[action])
     if action == "workers":
         workers = params.get("workers")
         if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
@@ -276,7 +287,12 @@ def helper_words(argv):
     words = argv[1:]
     action = words[0]
     params = {}
-    if action == "mode" and len(words) == 2:
+    system = next((name for name, fixed in SYSTEM_ACTIONS.items() if fixed == words), None)
+    if system:
+        action = system
+    elif action == "system" and len(words) == 2:
+        params["value"] = words[1]
+    elif action == "mode" and len(words) == 2:
         params["mode"] = words[1]
     elif action in ("pause", "resume") and len(words) == 1:
         pass

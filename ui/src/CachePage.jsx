@@ -34,6 +34,21 @@ export function formatBytes(value) {
 
 const basename = (path) => String(path || "").split("/").pop();
 
+// The guest system libraries (status.aot.system): progress, size, queue and
+// failures in one line.
+export function systemSummary(system) {
+  if (!system) return "";
+  const parts = [`已编译 ${system.published}/${system.jobs}`];
+  if (system.bytes) parts.push(formatBytes(system.bytes));
+  if (system.queued) parts.push(`排队 ${system.queued}`);
+  if (system.failed) parts.push(`失败 ${system.failed}`);
+  if (system.no_entry) parts.push(`无入口 ${system.no_entry}`);
+  const failures = (system.failures || [])
+    .slice(0, 3)
+    .map((failure) => `${basename(failure.path)}：${failure.reason}`);
+  return [parts.join(" · "), ...failures].join("；");
+}
+
 // One row per package: AOT state from the broker, JIT sizes measured by root
 // inside the container, names and icons from the launcher list.
 export function cacheRows(status, apps) {
@@ -321,6 +336,45 @@ export default function CachePage({
               />
             </div>
           )}
+          {aot?.system && (
+            <div className="setting-row cache-workers">
+              <div>
+                <strong>系统库</strong>
+                <p>
+                  所有 ARM 应用都会加载的系统库（libc、libm、动态链接器等，共 {aot.system.sources} 个）。
+                  只编译一次、所有应用共享，不受上面的范围选择影响，并且最先编译。
+                </p>
+                <p>{systemSummary(aot.system)}</p>
+              </div>
+              <div className="cache-system-actions">
+                <Segmented
+                  label="系统库预编译"
+                  value={aot.system.policy}
+                  disabled={disabled}
+                  options={[
+                    ["on", "编译", "默认，所有应用共享，最先编译"],
+                    ["off", "不编译", "系统库照常用 JIT 运行；已有的编译结果继续使用"],
+                  ]}
+                  onChange={(value) =>
+                    act(
+                      "设置系统库预编译",
+                      { action: "system", value },
+                      value === "on" ? "系统库会优先预编译" : "系统库不再预编译",
+                    )
+                  }
+                />
+                <Button
+                  icon={RefreshCw}
+                  disabled={disabled || aot.system.policy !== "on"}
+                  onClick={() =>
+                    act("重新编译系统库", { action: "system-rebuild" }, "已清除系统库的编译结果，正在重新编译")
+                  }
+                >
+                  重新编译
+                </Button>
+              </div>
+            </div>
+          )}
         </fieldset>
         <div className="stats-grid cache-stats">
           <div className="stat-card">
@@ -367,7 +421,7 @@ export default function CachePage({
               {running.map((task) => (
                 <span key={`${task.path}@${task.offset}`} title={task.path}>
                   <LoaderCircle size={15} className="spin" /> 正在编译{" "}
-                  <strong>{task.packages.join("、") || basename(task.path)}</strong> 的{" "}
+                  <strong>{task.system ? "系统库" : task.packages.join("、") || basename(task.path)}</strong> 的{" "}
                   {basename(task.path)}
                   {task.rebuild ? "（重新编译）" : ""}
                   {Number.isFinite(task.elapsed) ? ` · 已运行 ${formatDuration(task.elapsed)}` : ""}

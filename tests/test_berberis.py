@@ -117,6 +117,9 @@ class CtlWordsTests(unittest.TestCase):
             ("clear", {"package": "com.a.b"}, ["clear", "com.a.b", "all"]),
             ("clear", {"package": "com.a.b", "scope": "jit", "stop": True}, ["clear", "com.a.b", "jit", "stop"]),
             ("rebuild", {"package": "com.a.b"}, ["rebuild", "com.a.b"]),
+            ("system", {"value": "off"}, ["system", "off"]),
+            ("system-rebuild", {}, ["rebuild", "system"]),
+            ("system-clear", {}, ["clear", "system"]),
         ]
         for action, params, words in cases:
             self.assertEqual(berberis.ctl_words(action, params), words)
@@ -136,6 +139,10 @@ class CtlWordsTests(unittest.TestCase):
             ("clear", {"package": "com.a.b", "scope": "everything"}),
             ("clear", {"package": "com.a.b", "stop": "yes"}),
             ("rebuild", {}),
+            ("rebuild", {"package": "system"}),
+            ("system", {}),
+            ("system", {"value": "default"}),
+            ("system-clear", {"package": "com.a.b"}),
             ("shell", {}),
         ]
         for action, params in bad:
@@ -147,6 +154,13 @@ class CtlWordsTests(unittest.TestCase):
         self.assertEqual(berberis.helper_words(["manage", "clear", "com.a.b", "jit", "stop"]),
                          ["clear", "com.a.b", "jit", "stop"])
         self.assertEqual(berberis.helper_words(["manage", "workers", "2"]), ["workers", "2"])
+        self.assertEqual(berberis.helper_words(["manage", "system", "on"]), ["system", "on"])
+        self.assertEqual(berberis.helper_words(["manage", "rebuild", "system"]), ["rebuild", "system"])
+        self.assertEqual(berberis.helper_words(["manage", "clear", "system"]), ["clear", "system"])
+        for argv in (["manage", "system"], ["manage", "system", "maybe"], ["manage", "system-rebuild"],
+                     ["manage", "clear", "system", "jit"], ["manage", "rebuild", "system", "x"]):
+            with self.assertRaises(ValueError, msg=argv):
+                berberis.helper_words(argv)
         for argv in (["manage", "workers", "9"], ["manage", "workers", "02"], ["manage", "workers"]):
             with self.assertRaises(ValueError, msg=argv):
                 berberis.helper_words(argv)
