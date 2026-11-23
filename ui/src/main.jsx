@@ -42,15 +42,16 @@ import {
 } from "lucide-react";
 import "./style.css";
 import AndroidView from "./AndroidView.jsx";
-import CachePage from "./CachePage.jsx";
+import AppSettings from "./AppSettings.jsx";
+import { TranslationSettings, appFp, cacheRows, formatBytes } from "./Translation.jsx";
+import { appTags } from "./appsettings.mjs";
 
 const api = window.desktop;
 const NAV = [
   ["home", LayoutDashboard, "工作台", "你的 Android，从这里开始"],
   ["android", Monitor, "Android", "桌面和应用，都留在这个工作空间"],
-  ["apps", Grid2X2, "应用中心", "让 Android 应用融入你的桌面"],
-  ["settings", Settings2, "设置", "按你的习惯，调整每一处细节"],
-  ["cache", Database, "翻译缓存", "管理 ARM 应用的预编译和翻译缓存"],
+  ["apps", Grid2X2, "应用中心", "打开、安装和设置 Android 应用"],
+  ["settings", Settings2, "设置", "显示、翻译和外观，调整每一处细节"],
   ["install", Download, "安装与环境", "为 Android 准备一个舒适的运行环境"],
   ["logs", Activity, "诊断", "了解任务进度，找到问题的线索"],
 ];
@@ -110,7 +111,7 @@ function AppIcon({ app }) {
     </div>
   );
 }
-function AppTile({ app, disabled, onLaunch, onRemove }) {
+function AppTile({ app, disabled, onLaunch, onRemove, onSettings, tags }) {
   return (
     <article className="app-tile">
       <button
@@ -122,10 +123,27 @@ function AppTile({ app, disabled, onLaunch, onRemove }) {
         <AppIcon app={app} />
         <strong title={app.name}>{app.name}</strong>
         <span title={app.package}>{app.package}</span>
+        {tags?.length > 0 && (
+          <span className="app-tags" title={tags.join("、")}>
+            {tags.slice(0, 3).map((tag) => (
+              <i key={tag}>{tag}</i>
+            ))}
+          </span>
+        )}
         <span className="app-open">
           <Play size={12} fill="currentColor" /> 打开应用
         </span>
       </button>
+      {onSettings && (
+        <button
+          className="app-settings-button icon-button"
+          title={`${app.name} 的应用设置`}
+          aria-label={`${app.name} 的应用设置`}
+          onClick={() => onSettings(app)}
+        >
+          <Settings2 size={14} />
+        </button>
+      )}
       {onRemove && (
         <button
           className="remove-app icon-button"
@@ -162,6 +180,13 @@ function Desktop() {
   const [draft, setDraft] = useState(null);
   const [restartRequired, setRestartRequired] = useState(false);
   const [logs, setLogs] = useState("");
+  // Translation status (AOT, JIT, FP) with the per-app Waydroid settings; read
+  // through the status helper while the app center or the settings show it.
+  const [translation, setTranslation] = useState(null);
+  const [translationError, setTranslationError] = useState("");
+  const translationLoading = useRef(false);
+  const [selectedApp, setSelectedApp] = useState(null);
+  const [showPackages, setShowPackages] = useState(false);
   const [theme, setTheme] = useState(
     () => localStorage.getItem("desktop-theme") || "light",
   );
@@ -317,6 +342,33 @@ function Desktop() {
     };
   }, [page, boot]);
 
+  const loadTranslation = useCallback(async () => {
+    if (!api || translationLoading.current) return;
+    translationLoading.current = true;
+    try {
+      setTranslation(await api.cacheStatus());
+      setTranslationError("");
+    } catch (failure) {
+      const text = errorText(failure);
+      // A running mutation holds the bridge; the next poll catches up.
+      if (!/请等待当前任务完成/.test(text)) setTranslationError(text);
+    } finally {
+      translationLoading.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!boot) {
+      setTranslation(null);
+      setSelectedApp(null);
+      return;
+    }
+    if (page !== "apps" && page !== "settings") return;
+    loadTranslation();
+    const timer = setInterval(loadTranslation, 10000);
+    return () => clearInterval(timer);
+  }, [boot, page, loadTranslation]);
+
   async function job(title, task, success) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -416,6 +468,29 @@ function Desktop() {
       return result;
     });
   }
+  // One translation request (policy, caches, FP) as a job, then a re-read.
+  const translate = (title, params, success) =>
+    job(title, async () => {
+      let result;
+      try {
+        result = await api.cache(params);
+      } catch (failure) {
+        // Clearing a JIT cache needs a stopped application; ask once more.
+        if (params.action === "clear" && /is running/.test(errorText(failure)))
+          result = await api.cache({ ...params, stop: true });
+        else throw failure;
+      }
+      if (result?.canceled) return result;
+      await loadTranslation();
+      return { message: success };
+    });
+  // A per-application Waydroid property (GPU identity, touch compatibility).
+  const changeAppSetting = (app, kind, value, success) =>
+    job(`修改 ${app.name} 的设置`, async () => {
+      await api.appSetting({ package: app.package, kind, value });
+      await loadTranslation();
+      return { message: success };
+    });
   async function saveSettings() {
     await job("保存显示设置", async () => {
       const result = await api.saveSettings(draft);
@@ -450,6 +525,28 @@ function Desktop() {
   const filtered = apps.filter((app) =>
     `${app.name} ${app.package}`.toLowerCase().includes(search.toLowerCase()),
   );
+  // Per-package translation rows; packages with caches or settings but no
+  // launcher entry (services, uid:N) are listed apart.
+  const translationRows = cacheRows(translation, apps);
+  const rowFor = new Map(translationRows.map((row) => [row.package, row]));
+  const tagsFor = (packageName) =>
+    translation
+      ? appTags({
+          packageName,
+          row: rowFor.get(packageName),
+          props: translation.app_props,
+          fp: appFp(translation.fz, translation.nan, packageName, translation.estimate),
+          mode: translation.aot?.mode,
+        })
+      : [];
+  const launcherPackages = new Set(apps.map((app) => app.package));
+  const otherPackages = translationRows.filter(
+    (row) =>
+      !launcherPackages.has(row.package) &&
+      (row.total || row.jobs || row.policy !== "default") &&
+      row.package.toLowerCase().includes(search.toLowerCase()),
+  );
+  const selectedRow = selectedApp ? rowFor.get(selectedApp.package) : undefined;
   const statusFor = (check) =>
     check.state === "ok"
       ? "已就绪"
@@ -848,8 +945,17 @@ function Desktop() {
                     {appsLoaded ? apps.length : "—"}
                   </span>
                 </h2>
-                <span className="section-caption">点击图标，在页签中打开</span>
+                <span className="section-caption">
+                  点击图标在页签中打开，右上角
+                  <Settings2 size={12} />
+                  打开应用设置
+                </span>
               </div>
+              {translationError && boot && (
+                <div className="inline-notice warning">
+                  <TriangleAlert size={17} /> 读取应用的翻译和设置失败：{translationError}
+                </div>
+              )}
               {!boot ? (
                 <div className="panel">
                   <Empty
@@ -884,6 +990,8 @@ function Desktop() {
                       disabled={Boolean(busy)}
                       onLaunch={launch}
                       onRemove={remove}
+                      onSettings={setSelectedApp}
+                      tags={tagsFor(app.package)}
                     />
                   ))}
                 </div>
@@ -900,10 +1008,81 @@ function Desktop() {
                   />
                 </div>
               )}
+              {boot && otherPackages.length > 0 && (
+                <>
+                  <div className="section-heading">
+                    <h2>
+                      其他软件包 <span className="count">{otherPackages.length}</span>
+                    </h2>
+                    <button className="text-button" onClick={() => setShowPackages(!showPackages)}>
+                      {showPackages ? "收起" : "显示"}
+                    </button>
+                  </div>
+                  {showPackages && (
+                    <div className="panel cache-table">
+                      {otherPackages.map((row) => {
+                        const app = { package: row.package, name: row.package };
+                        return (
+                          <button
+                            className="cache-row package-row"
+                            key={row.package}
+                            onClick={() => setSelectedApp(app)}
+                          >
+                            <div className="cache-app">
+                              <AppIcon app={app} />
+                              <div>
+                                <strong title={row.package}>{row.package}</strong>
+                                <span>没有桌面图标的系统组件或服务</span>
+                              </div>
+                            </div>
+                            <div className="cache-cell">
+                              <span className="cache-label">AOT</span>
+                              <strong>
+                                {row.jobs ? `${row.published}/${row.jobs}` : "—"}{" "}
+                                <small>{formatBytes(row.bytes + row.private_bytes)}</small>
+                              </strong>
+                            </div>
+                            <div className="cache-cell">
+                              <span className="cache-label">JIT</span>
+                              <strong>{row.jit ? formatBytes(row.jit.bytes) : "—"}</strong>
+                            </div>
+                            <Settings2 size={15} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
               <div className="subtle-note">
                 <CircleHelp size={15} /> APK 安装结果由 Android
-                决定。提交后可刷新列表确认。
+                决定，提交后可刷新列表确认。应用设置在应用下次启动时生效。
               </div>
+              {selectedApp && (
+                <AppSettings
+                  app={selectedApp}
+                  launchable={launcherPackages.has(selectedApp.package)}
+                  row={selectedRow}
+                  status={translation}
+                  error={translationError}
+                  busy={busy}
+                  act={translate}
+                  onSetting={(kind, value, success) =>
+                    changeAppSetting(selectedApp, kind, value, success)
+                  }
+                  onLaunch={(app) => {
+                    setSelectedApp(null);
+                    launch(app);
+                  }}
+                  onRemove={(app) => {
+                    setSelectedApp(null);
+                    remove(app);
+                  }}
+                  onClose={() => setSelectedApp(null)}
+                  Button={Button}
+                  AppIcon={AppIcon}
+                />
+              )}
             </>
           )}
 
@@ -1046,6 +1225,19 @@ function Desktop() {
                   </Button>
                 </div>
               )}
+              {boot ? (
+                <TranslationSettings
+                  status={translation}
+                  error={translationError}
+                  busy={busy}
+                  act={translate}
+                  Button={Button}
+                />
+              ) : (
+                <div className="inline-notice">
+                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）。
+                </div>
+              )}
               <section className="panel settings-panel">
                 <div className="panel-heading">
                   <div>
@@ -1079,23 +1271,6 @@ function Desktop() {
                 账户、通知、权限等设置可通过上方「Android 系统设置」打开。
               </div>
             </>
-          )}
-
-          {page === "cache" && (
-            <CachePage
-              api={api}
-              boot={boot}
-              busy={busy}
-              job={job}
-              apps={apps}
-              Button={Button}
-              Empty={Empty}
-              AppIcon={AppIcon}
-              errorText={errorText}
-              canStart={canStart}
-              onStart={start}
-              runtimeDescription={runtimeDescription}
-            />
           )}
 
           {page === "install" && (

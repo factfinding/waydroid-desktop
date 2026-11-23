@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, berberis, doctor, runtime, settings
+from . import __version__, app_props, berberis, doctor, runtime, settings
 from .display import Display
 
 
@@ -192,6 +192,13 @@ class Service:
             action = params.get("action")
             result = berberis.manage(action, {k: v for k, v in params.items() if k != "action"})
             self.log("翻译缓存：" + " ".join(berberis.ctl_words(action, {k: v for k, v in params.items() if k != "action"})))
+            return result
+        if method == "app-setting":
+            self.require_boot()
+            if set(params) != {"package", "kind", "value"}:
+                raise ValueError("无效的应用设置参数")
+            result = app_props.apply(params["package"], params["kind"], params["value"])
+            self.log(f"应用设置：{result['property']} = {result['value'] or '（默认）'}")
             return result
         if method == "tabs-state":
             return self.display.state()

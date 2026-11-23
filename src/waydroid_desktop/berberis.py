@@ -11,6 +11,10 @@ FP settings are Android properties that Berberis reads when an app starts.
 The helper keeps them in Waydroid's [properties] (waydroid.cfg) and in
 waydroid_base.prop, from which every session's properties are generated, and
 sets the live property when Android runs.
+
+The status also carries the per-application Waydroid settings (GPU identity,
+touch compatibility) read with getprop, so that one call describes every app;
+app_props.py changes them.
 """
 
 import json
@@ -47,6 +51,14 @@ NAN_PROPERTY = "berberis.fast_nan"
 ESTIMATE_PROPERTY = "berberis.fast_estimate"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 BASE_PROP = "/var/lib/waydroid/waydroid_base.prop"
+# Per-application Waydroid settings the status also reports (app_props.py
+# changes them as the desktop user): GL vendor/renderer and mouse-as-touch.
+GPU_IDENTITY_PREFIX = "persist.waydroid.gpu_identity."
+TOUCH_PREFIX = "persist.waydroid.fake_touch."
+TOUCH_LEGACY = "persist.waydroid.fake_touch"
+GPU_IDENTITY_CAPABILITY = "ro.waydroid.gpu_identity_per_app"
+TOUCH_CAPABILITY = "ro.waydroid.fake_touch_per_app"
+GETPROP_LINE = re.compile(r"\[([^\]]+)\]: \[(.*)\]")
 
 
 def fz_property(package=None, prop=FZ_PROPERTY):
@@ -227,6 +239,33 @@ def apply_fz(words, state):
             **fp_status(read_text(CFG))}
 
 
+def app_properties(output):
+    """The per-application GPU identity and touch settings in `getprop`
+    output, with the image's capabilities and the legacy touch list."""
+    result = {"gpu_identity": {}, "touch": {}, "touch_legacy": "",
+              "capabilities": {"gpu_identity": False, "touch": False}}
+    for line in output.splitlines():
+        match = GETPROP_LINE.fullmatch(line.strip())
+        if not match:
+            continue
+        key, value = match.groups()
+        if key == GPU_IDENTITY_CAPABILITY:
+            result["capabilities"]["gpu_identity"] = value == "1"
+        elif key == TOUCH_CAPABILITY:
+            result["capabilities"]["touch"] = value == "1"
+        elif key == TOUCH_LEGACY:
+            result["touch_legacy"] = value
+        elif key.startswith(GPU_IDENTITY_PREFIX):
+            package = key[len(GPU_IDENTITY_PREFIX):]
+            if PACKAGE.fullmatch(package) and value:
+                result["gpu_identity"][package] = value
+        elif key.startswith(TOUCH_PREFIX):
+            package = key[len(TOUCH_PREFIX):]
+            if PACKAGE.fullmatch(package) and value in ("0", "1"):
+                result["touch"][package] = value
+    return result
+
+
 def parse(output):
     """The helper prints exactly one JSON object; anything else is an error."""
     try:
@@ -340,8 +379,13 @@ def privileged_main(argv):
         if result.returncode == 2 and not output.startswith("{"):
             raise RuntimeError("当前 Android 镜像的 Berberis 不支持缓存管理，请更新镜像或翻译库")
         value = json.loads(output)  # Never forward anything but the service's JSON.
-        if words == ["status"] and isinstance(value, dict) and os.path.exists(CFG):
-            value.update(fp_status(read_text(CFG)))
+        if words == ["status"] and isinstance(value, dict):
+            if os.path.exists(CFG):
+                value.update(fp_status(read_text(CFG)))
+            props = subprocess.run([*LXC_ATTACH, "/system/bin/getprop"], text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+            if props.returncode == 0:
+                value["app_props"] = app_properties(props.stdout)
             output = json.dumps(value, ensure_ascii=False)
         print(output, flush=True)
         return 0 if result.returncode == 0 else 1

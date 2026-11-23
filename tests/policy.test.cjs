@@ -42,6 +42,33 @@ test("no generic command or shell is callable", () => {
     validate("launch", { package: "com.android.settings" }),
   );
 });
+test("per-application settings accept only the property contracts", () => {
+  for (const params of [
+    { package: "com.a.b", kind: "touch", value: "" },
+    { package: "com.a.b", kind: "touch", value: "1" },
+    { package: "com.a.b", kind: "touch", value: "0" },
+    { package: "com.a.b", kind: "gpu", value: "" },
+    { package: "com.a.b", kind: "gpu", value: "adreno-750" },
+    { package: "com.a.b", kind: "gpu", value: "custom:Qualcomm|Adreno (TM) 740" },
+  ])
+    assert.doesNotThrow(() => validate("app-setting", params), JSON.stringify(params));
+  for (const params of [
+    {},
+    { package: "com.a.b", kind: "touch" },
+    { package: "com.a.b", kind: "touch", value: "true" },
+    { package: "com.a.b", kind: "touch", value: "1", extra: 1 },
+    { package: "-h", kind: "touch", value: "1" },
+    { package: "com.a.b;id", kind: "gpu", value: "" },
+    { package: "com.a.b", kind: "prop", value: "1" },
+    { package: "com.a.b", kind: "gpu", value: "mali" },
+    { package: "com.a.b", kind: "gpu", value: "custom:A|B|C" },
+    { package: "com.a.b", kind: "gpu", value: "custom:A|" },
+    { package: "com.a.b", kind: "gpu", value: "custom:A\n|B" },
+    { package: "com.a.b", kind: "gpu", value: "custom:" + "a".repeat(80) + "|bbbb" },
+    { package: "com.a.b", kind: "gpu", value: 1 },
+  ])
+    assert.throws(() => validate("app-setting", params), JSON.stringify(params));
+});
 test("translation-cache requests use a fixed vocabulary", () => {
   for (const params of [
     { action: "mode", mode: "selected" },

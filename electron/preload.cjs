@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld(
     logs: () => ipcRenderer.invoke("desktop:call", "logs", {}),
     cacheStatus: () => ipcRenderer.invoke("desktop:call", "berberis-status", {}),
     cache: (params) => ipcRenderer.invoke("desktop:call", "berberis", params),
+    appSetting: (params) =>
+      ipcRenderer.invoke("desktop:call", "app-setting", params),
     exportLogs: () => ipcRenderer.invoke("desktop:call", "export-logs", {}),
     onProgress: (callback) => {
       const listener = (_event, value) => callback(value);

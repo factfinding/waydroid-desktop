@@ -1,0 +1,71 @@
+"""Per-application Waydroid settings: GL vendor/renderer and mouse-as-touch.
+
+Both are independent persist properties per package, one byte or one short
+string each, set as the desktop user through `waydroid prop set` (no
+administrator authorization) and read back before success is reported. An
+application reads them when it next starts. The values follow the contracts
+of the paired image (the same as waydroid-helper's):
+
+- persist.waydroid.gpu_identity.<package>: empty (Mesa's compatibility rules),
+  native (the real GPU's strings), mali-g77, adreno-750, or
+  custom:<vendor>|<renderer>. Needs ro.waydroid.gpu_identity_per_app=1.
+- persist.waydroid.fake_touch.<package>: empty (follow the legacy
+  persist.waydroid.fake_touch list), 1 (mouse input becomes touch input) or 0.
+  Needs ro.waydroid.fake_touch_per_app=1.
+"""
+
+import re
+
+from .runtime import user_command
+
+PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+PREFIXES = {"gpu": "persist.waydroid.gpu_identity.", "touch": "persist.waydroid.fake_touch."}
+GPU_PRESETS = ("", "native", "mali-g77", "adreno-750")
+TOUCH_VALUES = ("", "0", "1")
+MAX_VALUE = 91  # Android PROP_VALUE_MAX less the terminator.
+PRINTABLE = re.compile(r"[\x20-\x7b\x7d\x7e]+")  # Printable ASCII without '|'.
+
+
+def property_for(kind, package):
+    if kind not in PREFIXES:
+        raise ValueError("无效的应用设置类型")
+    if not isinstance(package, str) or not PACKAGE.fullmatch(package):
+        raise ValueError("无效的 Android 包名")
+    return PREFIXES[kind] + package
+
+
+def validate(kind, value):
+    """The property value for a request, or ValueError."""
+    if not isinstance(value, str):
+        raise ValueError("设置值必须是文本")
+    if kind == "touch":
+        if value not in TOUCH_VALUES:
+            raise ValueError("无效的触屏兼容设置")
+        return value
+    if kind != "gpu":
+        raise ValueError("无效的应用设置类型")
+    if value in GPU_PRESETS:
+        return value
+    if not value.startswith("custom:") or value.count("|") != 1 or len(value) > MAX_VALUE:
+        raise ValueError("自定义 GPU 标识应为“厂商|渲染器”，合计不超过 83 个字符")
+    vendor, renderer = value[len("custom:"):].split("|")
+    if vendor != vendor.strip() or renderer != renderer.strip() or \
+            not PRINTABLE.fullmatch(vendor) or not PRINTABLE.fullmatch(renderer):
+        raise ValueError("厂商和渲染器名称只能使用可打印的 ASCII 字符，不能含“|”，首尾不能有空格")
+    return value
+
+
+def read(key):
+    """A property as `waydroid prop get` prints it, without gbinder chatter."""
+    output = user_command(["prop", "get", key])
+    return "\n".join(line for line in output.splitlines()
+                     if not line.startswith("[gbinder]")).strip()
+
+
+def apply(package, kind, value):
+    key = property_for(kind, package)
+    value = validate(kind, value)
+    user_command(["prop", "set", key, value])
+    if read(key) != value:
+        raise RuntimeError("Android 没有保存这个设置，请确认 Android 正在运行后重试")
+    return {"package": package, "kind": kind, "value": value, "property": key}

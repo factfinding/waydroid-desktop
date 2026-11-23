@@ -17,12 +17,12 @@ Seamless 应用各自成为页签，同一应用的多个任务可用“应用�
 切回 Android 桌面后保留应用页签；软键盘归属当前应用，不另开页签。
 在设置中选择“应用页签”后使用独立应用页签；完整桌面模式只有一个 Android 画面。
 当前传输为像素复制，固定 1280×800、最高 30 fps，并非 DMA-BUF 零拷贝方案。
-Helper 的按键映射、共享目录和应用 GPU 兼容配置尚未迁移。初版没有多实例、CPU/内存配额或在线更新。
+Helper 的按键映射和共享目录尚未迁移；按应用的 GPU 标识和触屏兼容已在应用中心。初版没有多实例、CPU/内存配额或在线更新。
 当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
 Android 侧修复后验证。Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
 SurfaceView 画面及鼠标/键盘输入，需配套本轮 Android 修复；不是所有应用的兼容保证。
 AOSC OS（loongarch64）安装适配见下文“AOSC OS”；Arch 尚未开放，不能据此宣称跨发行版验证完成。
-新增“翻译缓存”页：查看和管理 Berberis 的 AOT 预编译与 JIT 持久缓存，见下文。
+应用中心的每个应用都有“应用设置”（翻译、GPU 标识、触屏兼容），全局的翻译设置在“设置”页，见下文。
 实际验证与内核兼容性发现见 [验证记录](docs/VALIDATION.md)。
 
 ## 构建与安装
@@ -96,7 +96,7 @@ AOSC 的 dpkg 架构名是 `loongarch64`，软件包名也与 Debian 不同，�
 python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
     --runtime-deb ../release-waydroid-1.6.3-2/waydroid_1.6.3-2~pre20260811T115957Z_noarch.deb \
     --electron-zip build/electron/electron-v43.7.7-linux-loong64.zip
-# 生成 dist/waydroid-desktop_0.7.0_aosc_loongarch64.deb；在 AOSC 上：
+# 生成 dist/waydroid-desktop_0.8.0_aosc_loongarch64.deb；在 AOSC 上：
 ./install.sh
 ```
 
@@ -106,14 +106,26 @@ python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
 - 环境检查会识别仓库版 Waydroid 不支持 LoongArch64 的情况；16K 内核会提示改用 `-4k` 内核。
 - 前端资源在 x86_64 上构建（vite 依赖的 rolldown/lightningcss 没有 loong64 预编译包）。
 
-## 翻译缓存（Berberis）
+## 应用设置与翻译（Berberis）
 
-“翻译缓存”页和 `waydroid-desktop berberis ...` 命令管理 Android 镜像中的 Berberis 缓存：
+应用中心里每个应用右上角的设置按钮打开它的“应用设置”，分三组：
+
+- 翻译：预编译选择、浮点精度、AOT/JIT 缓存的大小与清理、重新编译。
+- 图形：GPU 标识（`persist.waydroid.gpu_identity.<包名>`）：默认规则、真实 GPU、Mali-G77、
+  Adreno 750 或自定义的 GL 厂商/渲染器名称。需要镜像支持 `ro.waydroid.gpu_identity_per_app=1`。
+- 输入：触屏兼容（`persist.waydroid.fake_touch.<包名>`）：默认跟随旧的 `persist.waydroid.fake_touch`
+  列表，或单独开、关。只转换鼠标输入；需要镜像支持 `ro.waydroid.fake_touch_per_app=1`。
+
+GPU 标识和触屏兼容以桌面用户的 `waydroid prop set` 保存并读回，不需要密码；所有设置在应用下次启动时生效。
+有缓存但没有桌面图标的软件包（系统服务等）列在应用中心下方的“其他软件包”里。
+不属于某个应用的翻译设置在“设置”页的“翻译：预编译”和“翻译：浮点精度”。
+
+`waydroid-desktop berberis ...` 命令和这些页面管理 Android 镜像中的 Berberis 缓存：
 
 - AOT 预编译：全局模式“全部应用 / 只编译选中的应用”，暂停与继续，按应用清理或重新编译；
   显示已编译数、失败与“无入口”原因、占用空间和正在编译的任务。
 - 单个应用的选择随模式显示：“全部应用”下是“编译 / 优先 / 关闭”，“只编译选中的应用”下是
-  “不编译 / 选中 / 关闭”。在应用列表里点“选中”即选中该应用；可以只看已选中的应用。
+  “不编译 / 选中 / 关闭”。在应用设置里点“选中”即选中该应用。
 - 同时编译 1–4 个任务（默认 1）：一个应用的多个库可以并行编译。编译只用空闲 CPU，
   但仍与正在使用的应用共享处理器核心、缓存和内存带宽；单个大库的耗时不会缩短。
 - JIT 持久缓存：按应用显示大小，可清理（需先停止应用，界面会确认后强制停止）。
@@ -140,7 +152,8 @@ waydroid-desktop berberis clear com.example.game jit --stop
 - `runtime.py`：普通用户会话、Weston、应用和属性操作。
 - `display.py`：私有 Sway/WayVNC 的启动回收，真实窗口枚举、焦点切换与关闭。
 - `settings.py`：限定显示属性，校验数值，保存后读回，失败时尝试恢复并报告结果。
-- `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验。
+- `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验；状态里附带各应用的 Waydroid 属性。
+- `app_props.py`：按应用的 GPU 标识和触屏兼容，校验后以 `waydroid prop set` 保存并读回。
 - `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
 - `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。
 - `ui/`：React 工作台、应用中心、设置、安装与诊断页面，无远程页面、字体或 CDN。

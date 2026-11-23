@@ -1,24 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React from "react";
 import {
   Check,
-  CircleHelp,
   Cpu,
   Database,
   Gauge,
   Grid2X2,
   HardDrive,
-  ListFilter,
   LoaderCircle,
   Pause,
   Play,
-  Power,
   RefreshCw,
-  Search,
   TriangleAlert,
-  X,
   Zap,
 } from "lucide-react";
 import { formatDuration } from "./duration.mjs";
+
+// Berberis translation: the global AOT policy and FP defaults (settings page)
+// and one application's translation settings and caches (app center).
 
 export function formatBytes(value) {
   if (!value) return "0 B";
@@ -32,7 +30,7 @@ export function formatBytes(value) {
   return `${amount >= 100 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
 }
 
-const basename = (path) => String(path || "").split("/").pop();
+export const basename = (path) => String(path || "").split("/").pop();
 
 // The guest system libraries (status.aot.system): progress, size, queue and
 // failures in one line.
@@ -87,7 +85,7 @@ export function cacheRows(status, apps) {
     .sort((a, b) => b.total - a.total || a.package.localeCompare(b.package));
 }
 
-function Segmented({ value, options, disabled, onChange, label }) {
+export function Segmented({ value, options, disabled, onChange, label }) {
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map(([key, title, hint]) => (
@@ -155,102 +153,31 @@ export function fpOptions(fzGlobal, nanGlobal, estimateGlobal) {
   ];
 }
 
-export default function CachePage({
-  api,
-  boot,
-  busy,
-  job,
-  apps,
-  Button,
-  Empty,
-  AppIcon,
-  errorText,
-  canStart,
-  onStart,
-  runtimeDescription,
-}) {
-  const [status, setStatus] = useState(null);
-  const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [onlyRelevant, setOnlyRelevant] = useState(true);
-  const loading = useRef(false);
+// The FP settings of a status: {fz, nan, estimate} and the global choices.
+export function fpSettings(status) {
+  const fz = status?.fz;
+  const nan = status?.nan;
+  const estimate = status?.estimate;
+  return {
+    fz,
+    nan,
+    estimate,
+    fzGlobal: fzChoice(fz?.global),
+    nanGlobal: fzChoice(nan?.global),
+    estimateGlobal: estimate ? fzChoice(estimate.global) : undefined,
+  };
+}
 
-  const load = useCallback(async () => {
-    if (!api || loading.current) return;
-    loading.current = true;
-    try {
-      setStatus(await api.cacheStatus());
-      setError("");
-    } catch (failure) {
-      const text = errorText(failure);
-      // A running mutation holds the bridge; the next poll catches up.
-      if (!/请等待当前任务完成/.test(text)) setError(text);
-    } finally {
-      loading.current = false;
-    }
-  }, [api, errorText]);
-
-  useEffect(() => {
-    if (!boot) {
-      setStatus(null);
-      return;
-    }
-    load();
-    const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
-  }, [boot, load]);
-
-  const act = (title, params, success) =>
-    job(title, async () => {
-      let result;
-      try {
-        result = await api.cache(params);
-      } catch (failure) {
-        // Clearing a JIT cache needs a stopped application; ask once more.
-        if (params.action === "clear" && /is running/.test(errorText(failure)))
-          result = await api.cache({ ...params, stop: true });
-        else throw failure;
-      }
-      if (result?.canceled) return result;
-      await load();
-      return { message: success };
-    });
-
+// Settings page: what applies to every application. `act` runs one
+// translation request as a job and reloads the status.
+export function TranslationSettings({ status, error, busy, act, Button }) {
   const aot = status?.aot;
   // Older helpers report no FP settings; the controls stay hidden then.
-  const fz = status?.fz;
-  const fzGlobal = fzChoice(fz?.global);
-  const nan = status?.nan;
-  const nanGlobal = fzChoice(nan?.global);
-  const estimate = status?.estimate;
-  const estimateGlobal = estimate ? fzChoice(estimate.global) : undefined;
-  const rows = useMemo(() => cacheRows(status, apps), [status, apps]);
-  const jitTotal = rows.reduce((sum, row) => sum + (row.jit?.bytes || 0), 0);
-  const [onlySelected, setOnlySelected] = useState(false);
-  const selectedCount = rows.filter((row) => row.policy === "on").length;
-  const visible = rows.filter(
-    (row) =>
-      (!onlySelected || row.policy === "on") &&
-      (!onlyRelevant || row.jobs || row.total || row.policy !== "default" ||
-        appFp(fz, nan, row.package, estimate) !== "default") &&
-      `${row.app?.name || ""} ${row.package}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  const { fz, nan, estimate, fzGlobal, nanGlobal, estimateGlobal } = fpSettings(status);
+  const jitTotal = Object.values(status?.jit || {}).reduce((sum, size) => sum + (size?.bytes || 0), 0);
   const disabled = Boolean(busy) || !aot;
   // Older translation libraries report only "active".
   const running = aot?.running || (aot?.active ? [aot.active] : []);
-
-  if (!boot)
-    return (
-      <div className="panel">
-        <Empty icon={Power} title="先启动 Android" detail={runtimeDescription}>
-          <Button kind="primary" icon={Play} disabled={!canStart} onClick={onStart}>
-            打开 Android 桌面
-          </Button>
-        </Empty>
-      </div>
-    );
 
   return (
     <>
@@ -263,11 +190,11 @@ export default function CachePage({
         <div className="panel-heading">
           <div>
             <h2>
-              <Database size={19} /> 预编译策略
+              <Database size={19} /> 翻译：预编译
             </h2>
             <p>
               ARM 应用的代码会被提前翻译成本机代码（AOT），减少首次运行的卡顿。
-              更换翻译库后，缓存会按这里的策略重新编译。
+              更换翻译库后，缓存会按这里的策略重新编译。每个应用的设置和缓存在“应用中心”的应用设置里。
             </p>
           </div>
           <Button
@@ -287,8 +214,8 @@ export default function CachePage({
         <fieldset disabled={disabled}>
           <div className="mode-grid">
             {[
-              ["all", Grid2X2, "全部应用", "安装的所有 ARM 应用都在空闲时预编译；可单独关闭某个应用。"],
-              ["selected", Zap, "只编译选中的应用", "只预编译在下方列表中设为“选中”的应用，节省时间和磁盘；其他应用照常用 JIT 运行。"],
+              ["all", Grid2X2, "全部应用", "安装的所有 ARM 应用都在空闲时预编译；可在应用设置里单独关闭某个应用。"],
+              ["selected", Zap, "只编译选中的应用", "只预编译在应用设置里设为“选中”的应用，节省时间和磁盘；其他应用照常用 JIT 运行。"],
             ].map(([key, Icon, title, detail]) => (
               <button
                 key={key}
@@ -450,7 +377,7 @@ export default function CachePage({
           <div className="panel-heading">
             <div>
               <h2>
-                <Gauge size={19} /> 浮点精度
+                <Gauge size={19} /> 翻译：浮点精度
               </h2>
               <p>
                 游戏、音视频和图像类应用常会打开 ARM 的 FZ（把极小的非规格化数清零）和 DN（默认 NaN）。
@@ -459,14 +386,14 @@ export default function CachePage({
                 NaN 结果仍是 NaN、只是位模式可能不同，其余结果完全相同，这也是 box64 等转译器的默认做法。
                 倒数和平方根倒数估算（FRECPE/FRSQRTE）在快速模式下直接算出精确值，比 ARM 的估算值更准，
                 但位模式不同。
-                修改在应用下次启动时生效。
+                这里是默认值，个别应用可以在应用设置里单独设置。修改在应用下次启动时生效。
               </p>
             </div>
           </div>
           <div className="setting-row">
             <div>
-              <strong>默认处理方式</strong>
-              <p>FZ（非规格化数清零）。对没有单独设置的应用生效；个别应用可以在下方列表的“浮点”一栏单独设置。</p>
+              <strong>FZ 处理</strong>
+              <p>FZ（非规格化数清零）对没有单独设置的应用的处理方式。</p>
             </div>
             <Segmented
               label="FZ 的默认处理方式"
@@ -539,197 +466,159 @@ export default function CachePage({
           )}
         </section>
       )}
+    </>
+  );
+}
 
-      <div className="apps-toolbar">
-        <label className="search">
-          <Search size={18} />
-          <input
-            placeholder="搜索应用名称或包名"
-            aria-label="搜索应用"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+// App center: one application's translation settings and caches. `row` is
+// its cacheRows() entry (undefined while the status is being read).
+export function AppTranslation({ packageName, name, row, status, error, busy, act, Button }) {
+  const aot = status?.aot;
+  const { fz, nan, estimate, fzGlobal, nanGlobal, estimateGlobal } = fpSettings(status);
+  const named = !packageName.startsWith("uid:");
+  const disabled = Boolean(busy) || !aot;
+  if (!status)
+    return (
+      <p className="drawer-note">
+        {error ? (
+          <>
+            <TriangleAlert size={14} /> {error}
+          </>
+        ) : (
+          <>
+            <LoaderCircle size={14} className="spin" /> 正在读取翻译状态
+          </>
+        )}
+      </p>
+    );
+  const reasons = (row?.failures || []).map((f) => `${basename(f.path)}：${f.reason}`).join("\n");
+  const total = row?.total || 0;
+  return (
+    <>
+      <div className="setting-row">
+        <div>
+          <strong>预编译</strong>
+          <p>
+            {aot?.mode === "selected"
+              ? "当前只编译选中的应用：选中后这个应用会排在最前预编译。"
+              : "当前编译全部应用：可以把这个应用设为优先，或单独关闭。"}
+            “关闭”只停止新的预编译，已有缓存继续使用。
+          </p>
+        </div>
+        <Segmented
+          label={`${packageName} 的预编译设置`}
+          value={row?.policy || "default"}
+          disabled={disabled || !named}
+          options={policyOptions(aot?.mode)}
+          onChange={(policy) =>
+            act(
+              "修改应用预编译设置",
+              { action: "app", package: packageName, policy },
+              policy === "on"
+                ? aot?.mode === "selected"
+                  ? "已选中，会排在最前预编译"
+                  : "已设为优先预编译"
+                : policy === "off"
+                  ? "已关闭预编译；已有缓存仍会使用"
+                  : aot?.mode === "selected"
+                    ? "已取消选中；已有缓存仍会使用"
+                    : "已恢复跟随全局设置",
+            )
+          }
+        />
+      </div>
+      {fz && (
+        <div className="setting-row">
+          <div>
+            <strong>浮点精度</strong>
+            <p>FZ、NaN 和倒数估算的处理方式。默认值在“设置 → 翻译：浮点精度”。</p>
+          </div>
+          <Segmented
+            label={`${packageName} 的浮点精度`}
+            value={appFp(fz, nan, packageName, estimate)}
+            disabled={Boolean(busy) || !named}
+            options={fpOptions(fzGlobal, nanGlobal, estimateGlobal)}
+            onChange={(value) =>
+              act(
+                "修改应用浮点设置",
+                nan
+                  ? { action: "fp-app", package: packageName, value }
+                  : { action: "fz-app", package: packageName, value },
+                "已保存，应用下次启动时生效",
+              )
+            }
           />
-          {search && (
-            <button className="icon-button" aria-label="清空搜索" onClick={() => setSearch("")}>
-              <X size={14} />
-            </button>
-          )}
-        </label>
-        <Button
-          icon={ListFilter}
-          aria-pressed={onlyRelevant}
-          onClick={() => setOnlyRelevant(!onlyRelevant)}
-        >
-          {onlyRelevant ? "只看有缓存的应用" : "显示全部应用"}
-        </Button>
-        <Button
-          icon={Check}
-          aria-pressed={onlySelected}
-          onClick={() => setOnlySelected(!onlySelected)}
-        >
-          {onlySelected ? "显示全部" : `只看已${aot?.mode === "selected" ? "选中" : "设为优先"}的（${selectedCount}）`}
-        </Button>
-        <Button icon={RefreshCw} disabled={Boolean(busy)} onClick={load}>
-          刷新
-        </Button>
-      </div>
-      <div className="section-heading">
-        <h2>
-          应用缓存 <span className="count">{status ? visible.length : "—"}</span>
-        </h2>
-        <span className="section-caption">按占用空间排序</span>
-      </div>
-      {aot?.mode === "selected" && (
-        <div className={`inline-notice ${selectedCount ? "" : "warning"}`}>
-          <CircleHelp size={17} />
-          {selectedCount
-            ? `当前只编译选中的 ${selectedCount} 个应用。在下面的列表里点“选中”添加，点“不编译”取消。`
-            : "当前只编译选中的应用，但还没有选中任何应用：在下面的列表里把要预编译的应用设为“选中”。"}
         </div>
       )}
-      {!status ? (
-        <div className="panel">
-          <Empty icon={LoaderCircle} title="正在读取" detail="首次读取需要统计所有应用的缓存。" />
+      <div className="app-cache-stats">
+        <div className="cache-cell">
+          <span className="cache-label">AOT 预编译</span>
+          <strong>
+            {row?.jobs ? `${row.published}/${row.jobs}` : "—"}{" "}
+            <small>{formatBytes((row?.bytes || 0) + (row?.private_bytes || 0))}</small>
+          </strong>
+          <span className="cache-flags">
+            {row?.queued > 0 && <span className="badge">排队 {row.queued}</span>}
+            {row?.failed > 0 && (
+              <span className="badge amber" title={reasons}>
+                失败 {row.failed}
+              </span>
+            )}
+            {row?.no_entry > 0 && (
+              <span className="badge" title={`没有可静态发现的函数入口，运行时使用 JIT：\n${reasons}`}>
+                无入口 {row.no_entry}
+              </span>
+            )}
+            {row?.profile_waiting > 0 && (
+              <span
+                className="badge"
+                title={`代码超过 32 MiB 的库只编译实际运行过的函数：运行时收集到 1024 个函数位置后才开始编译，之前使用 JIT。已收集 ${row.profile_offsets || 0} 个。`}
+              >
+                等待 profile {row.profile_waiting}
+              </span>
+            )}
+            {row && !row.compile && row.jobs > 0 && <span className="badge">未启用</span>}
+          </span>
         </div>
-      ) : visible.length === 0 ? (
-        <div className="panel">
-          <Empty icon={Search} title="没有匹配的应用" detail="试试其他名称，或显示全部应用。" />
+        <div className="cache-cell">
+          <span className="cache-label">JIT 持久缓存</span>
+          <strong>{row?.jit ? formatBytes(row.jit.bytes) : "—"}</strong>
         </div>
-      ) : (
-        <div className="panel cache-table">
-          {visible.map((row) => {
-            const named = !row.package.startsWith("uid:");
-            const reasons = row.failures.map((f) => `${basename(f.path)}：${f.reason}`).join("\n");
-            return (
-              <div className="cache-row" key={row.package}>
-                <div className="cache-app">
-                  <AppIcon app={row.app || { package: row.package, name: row.package }} />
-                  <div>
-                    <strong title={row.app?.name || row.package}>{row.app?.name || row.package}</strong>
-                    <span title={row.package}>{row.package}</span>
-                  </div>
-                </div>
-                <div className="cache-cell">
-                  <span className="cache-label">预编译</span>
-                  <Segmented
-                    label={`${row.package} 的预编译设置`}
-                    value={row.policy}
-                    disabled={disabled || !named}
-                    options={policyOptions(aot?.mode)}
-                    onChange={(policy) =>
-                      act(
-                        "修改应用预编译设置",
-                        { action: "app", package: row.package, policy },
-                        policy === "on"
-                          ? aot?.mode === "selected"
-                            ? "已选中，会排在最前预编译"
-                            : "已设为优先预编译"
-                          : policy === "off"
-                            ? "已关闭预编译；已有缓存仍会使用，可在右侧清理"
-                            : aot?.mode === "selected"
-                              ? "已取消选中；已有缓存仍会使用"
-                              : "已恢复跟随全局设置",
-                      )
-                    }
-                  />
-                </div>
-                <div className="cache-cell">
-                  <span className="cache-label">浮点</span>
-                  {fz ? (
-                    <Segmented
-                      label={`${row.package} 的浮点精度`}
-                      value={appFp(fz, nan, row.package, estimate)}
-                      disabled={Boolean(busy) || !named}
-                      options={fpOptions(fzGlobal, nanGlobal, estimateGlobal)}
-                      onChange={(value) =>
-                        act(
-                          "修改应用浮点设置",
-                          nan
-                            ? { action: "fp-app", package: row.package, value }
-                            : { action: "fz-app", package: row.package, value },
-                          "已保存，应用下次启动时生效",
-                        )
-                      }
-                    />
-                  ) : (
-                    <strong>—</strong>
-                  )}
-                </div>
-                <div className="cache-cell">
-                  <span className="cache-label">AOT</span>
-                  <strong>
-                    {row.jobs ? `${row.published}/${row.jobs}` : "—"}{" "}
-                    <small>{formatBytes(row.bytes + row.private_bytes)}</small>
-                  </strong>
-                  <span className="cache-flags">
-                    {row.queued > 0 && <span className="badge">排队 {row.queued}</span>}
-                    {row.failed > 0 && (
-                      <span className="badge amber" title={reasons}>
-                        失败 {row.failed}
-                      </span>
-                    )}
-                    {row.no_entry > 0 && (
-                      <span className="badge" title={`没有可静态发现的函数入口，运行时使用 JIT：\n${reasons}`}>
-                        无入口 {row.no_entry}
-                      </span>
-                    )}
-                    {row.profile_waiting > 0 && (
-                      <span
-                        className="badge"
-                        title={`代码超过 32 MiB 的库只编译实际运行过的函数：运行时收集到 1024 个函数位置后才开始编译，之前使用 JIT。已收集 ${row.profile_offsets || 0} 个。`}
-                      >
-                        等待 profile {row.profile_waiting}
-                      </span>
-                    )}
-                    {!row.compile && row.jobs > 0 && <span className="badge">未启用</span>}
-                  </span>
-                </div>
-                <div className="cache-cell">
-                  <span className="cache-label">JIT</span>
-                  <strong>{row.jit ? formatBytes(row.jit.bytes) : "—"}</strong>
-                </div>
-                <div className="cache-actions">
-                  <Button
-                    disabled={disabled || !named || !row.jobs}
-                    title="删除并按优先级重新预编译"
-                    onClick={() =>
-                      act(
-                        `重新编译 ${row.app?.name || row.package}`,
-                        { action: "rebuild", package: row.package },
-                        "已删除旧缓存并排到最前重新编译",
-                      )
-                    }
-                  >
-                    重新编译
-                  </Button>
-                  <select
-                    aria-label={`清理 ${row.package} 的缓存`}
-                    disabled={disabled || !named || !row.total}
-                    value=""
-                    onChange={(e) =>
-                      e.target.value &&
-                      act(
-                        `清理 ${row.app?.name || row.package} 的缓存`,
-                        { action: "clear", package: row.package, scope: e.target.value },
-                        "缓存已清理",
-                      )
-                    }
-                  >
-                    <option value="">清理…</option>
-                    <option value="aot">AOT 预编译</option>
-                    <option value="jit">JIT 缓存</option>
-                    <option value="all">全部</option>
-                  </select>
-                </div>
-              </div>
-            );
-          })}
+        <div className="cache-actions">
+          <Button
+            disabled={disabled || !named || !row?.jobs}
+            title="删除并按优先级重新预编译"
+            onClick={() =>
+              act(
+                `重新编译 ${name}`,
+                { action: "rebuild", package: packageName },
+                "已删除旧缓存并排到最前重新编译",
+              )
+            }
+          >
+            重新编译
+          </Button>
+          <select
+            aria-label={`清理 ${packageName} 的缓存`}
+            disabled={disabled || !named || !total}
+            value=""
+            onChange={(e) =>
+              e.target.value &&
+              act(
+                `清理 ${name} 的缓存`,
+                { action: "clear", package: packageName, scope: e.target.value },
+                "缓存已清理",
+              )
+            }
+          >
+            <option value="">清理…</option>
+            <option value="aot">AOT 预编译</option>
+            <option value="jit">JIT 缓存</option>
+            <option value="all">全部</option>
+          </select>
         </div>
-      )}
-      <div className="subtle-note">
-        <CircleHelp size={15} /> “优先”/“选中”的应用排在最前编译；“关闭”只停止新的预编译，已有缓存继续使用。
-        清理 JIT 缓存需要先停止应用。浮点设置在应用下次启动时生效。查看状态无需密码，修改需要管理员授权。
       </div>
+      <p className="drawer-note">翻译设置的修改需要管理员授权；清理 JIT 缓存需要先停止应用。</p>
     </>
   );
 }

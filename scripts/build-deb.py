@@ -20,7 +20,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "1dd74506aa85ac0a8dab72c985b3e35b83b5efb5"
 RUNTIME_VERSION = "1.6.3+la64.20261018.1"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 DISTROS = {
     "debian": dict(
         runtime="waydroid-runtime.deb",

@@ -19,6 +19,7 @@ const METHODS = new Set([
   "tabs-close",
   "berberis-status",
   "berberis",
+  "app-setting",
 ]);
 const READS = new Set([
   "snapshot",
@@ -71,6 +72,24 @@ function validateBerberis(params) {
       throw new Error("缓存操作缺少参数");
 }
 
+// Per-application Waydroid properties (app_props.py): GPU identity presets or
+// custom:<vendor>|<renderer> in printable ASCII, and touch compatibility.
+const GPU_IDENTITY = /^(?:|native|mali-g77|adreno-750|custom:[\x20-\x7b\x7d\x7e]+\|[\x20-\x7b\x7d\x7e]+)$/;
+
+function validateAppSetting(params) {
+  const keys = Object.keys(params).sort().join(",");
+  if (keys !== "kind,package,value") throw new Error("无效的应用设置参数");
+  if (typeof params.package !== "string" || !PACKAGE.test(params.package))
+    throw new Error("无效的 Android 包名");
+  const value = params.value;
+  if (params.kind === "touch") {
+    if (!["", "0", "1"].includes(value)) throw new Error("无效的触屏兼容设置");
+  } else if (params.kind === "gpu") {
+    if (typeof value !== "string" || value.length > 91 || !GPU_IDENTITY.test(value))
+      throw new Error("无效的 GPU 标识");
+  } else throw new Error("无效的应用设置类型");
+}
+
 function trustedFrame(frame, window) {
   return Boolean(
     frame &&
@@ -117,6 +136,7 @@ function validate(method, params) {
   )
     throw new Error("无效的 Android 包名");
   if (method === "berberis") validateBerberis(params);
+  if (method === "app-setting") validateAppSetting(params);
   if (method === "berberis-status" && Object.keys(params).length)
     throw new Error("无效操作");
 }
