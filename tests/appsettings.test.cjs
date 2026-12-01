@@ -64,3 +64,28 @@ test("tiles show only non-default settings", async () => {
   );
   assert.deepEqual(appTags({ packageName: "com.c.d", row: undefined, props, fp: "default" }), []);
 });
+
+test("window sizes read as presets or custom sizes and are validated", async () => {
+  const { WINDOW_CHOICES, windowChoice, windowLabel, customWindowError, customWindowValue, appTags } =
+    await import("../ui/src/appsettings.mjs");
+  const keys = WINDOW_CHOICES.map(([key]) => key);
+  assert.deepEqual(keys, ["", "16:9", "16:10", "4:3", "3:4", "20:9", "9:20", "9:16", "custom"]);
+  // Every drawn shape matches its ratio.
+  for (const [key, , , shape] of WINDOW_CHOICES)
+    if (shape) assert.equal(`${shape[0]}:${shape[1]}`, key);
+  assert.deepEqual(windowChoice(""), { mode: "", width: "", height: "" });
+  assert.deepEqual(windowChoice("9:20"), { mode: "9:20", width: "", height: "" });
+  assert.deepEqual(windowChoice("1280x720"), { mode: "custom", width: "1280", height: "720" });
+  assert.equal(windowChoice("21:9").mode, "custom");
+  assert.equal(windowLabel(""), "");
+  assert.equal(windowLabel("16:10"), "16:10");
+  assert.equal(windowLabel("1600x900"), "1600×900");
+  assert.equal(customWindowValue("1280", "0720"), "1280x720");
+  assert.equal(customWindowError("1280", "720"), "");
+  for (const [width, height] of [["", "720"], ["1280", ""], ["319", "720"], ["7681", "720"], ["1280", "239"], ["1280", "4321"], ["12.5", "720"]])
+    assert.notEqual(customWindowError(width, height), "", `${width} x ${height}`);
+  assert.deepEqual(
+    appTags({ packageName: "com.a.b", props: { window_size: { "com.a.b": "1280x720" } } }),
+    ["窗口 1280×720"],
+  );
+});

@@ -20,14 +20,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "1dd74506aa85ac0a8dab72c985b3e35b83b5efb5"
 RUNTIME_VERSION = "1.6.3+la64.20261018.1"
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 DISTROS = {
     "debian": dict(
         runtime="waydroid-runtime.deb",
         arch="loong64",
         depends="python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, pkexec, polkitd, kmod, "
                 "fonts-noto-cjk, at-spi2-core",
-        electron_depends="sway, wayvnc (>= 0.9), libc6 (>= 2.38), libnss3, libnspr4, libatk1.0-0t64, "
+        electron_depends="libc6 (>= 2.38), libnss3, libnspr4, libatk1.0-0t64, "
                          "libatk-bridge2.0-0t64, libcups2t64, libdrm2, libxkbcommon0, libxcomposite1, "
                          "libxdamage1, libxfixes3, libxrandr2, libgbm1, libasound2t64, libgtk-3-0t64"),
     # AOSC package names; its dpkg architecture is loongarch64, not loong64.
@@ -36,7 +36,7 @@ DISTROS = {
         arch="loongarch64",
         depends="python-3 (>= 3.11), pygobject-3, gtk-4, libadwaita, polkit, kmod, noto-cjk-fonts, "
                 "at-spi2-core",
-        electron_depends="sway, wayvnc (>= 0.9), glibc (>= 2.38), nss, nspr, cups, libdrm, libxkbcommon, "
+        electron_depends="glibc (>= 2.38), nss, nspr, cups, libdrm, libxkbcommon, "
                          "x11-lib, mesa, alsa-lib, gtk-3"),
 }
 
@@ -177,12 +177,6 @@ def main():
             for package in ("react", "react-dom", "scheduler", "lucide-react"):
                 source_license = ROOT / "node_modules" / package / "LICENSE"
                 copy(source_license, share / "doc/waydroid-desktop/licenses" / (package + ".txt"))
-            # Include the unmodified MPL-covered source and all bundled dependency
-            # notices alongside the built noVNC client, also usable offline.
-            novnc = ROOT / "node_modules/@novnc/novnc"
-            source_archive = share / "doc/waydroid-desktop/novnc-1.7.0-source.tar.gz"
-            with tarfile.open(source_archive, "w:gz") as stream:
-                stream.add(novnc, arcname="novnc-1.7.0")
             dependencies += ", " + distro["electron_depends"]
             arch = distro["arch"]
         metadata(app, "waydroid-desktop", VERSION, dependencies,

@@ -41,6 +41,50 @@ export function customGpuError(vendor, renderer) {
 
 export const customGpuValue = (vendor, renderer) => `custom:${vendor}|${renderer}`;
 
+// persist.waydroid.window_size.<package>: the window an app opens in. A ratio
+// gets the largest window of that shape within 80% of the screen (Android
+// computes it, so it follows the monitor); custom is a size in logical pixels.
+// [value, label, use, [width, height] of the shape drawn for it]
+export const WINDOW_CHOICES = [
+  ["", "默认", "由 Android 决定：上次的大小，或应用自己声明的大小", null],
+  ["16:9", "16:9", "电脑、电视横屏", [16, 9]],
+  ["16:10", "16:10", "笔记本、平板横屏", [16, 10]],
+  ["4:3", "4:3", "平板横屏", [4, 3]],
+  ["3:4", "3:4", "平板竖屏", [3, 4]],
+  ["20:9", "20:9", "手机横屏，适合手机横屏游戏", [20, 9]],
+  ["9:20", "9:20", "手机竖屏（现在的主流手机）", [9, 20]],
+  ["9:16", "9:16", "手机竖屏（较早的手机）", [9, 16]],
+  ["custom", "自定义", "自己填写宽和高", null],
+];
+
+const WINDOW_PRESETS = new Set(WINDOW_CHOICES.map(([key]) => key).filter((key) => key && key !== "custom"));
+const WINDOW_PIXELS = /^(\d+)x(\d+)$/;
+
+// {mode, width, height} of a stored value; a size or an unknown ratio reads as custom.
+export function windowChoice(value) {
+  const text = String(value || "");
+  if (!text) return { mode: "", width: "", height: "" };
+  if (WINDOW_PRESETS.has(text)) return { mode: text, width: "", height: "" };
+  const size = WINDOW_PIXELS.exec(text);
+  return { mode: "custom", width: size ? size[1] : "", height: size ? size[2] : "" };
+}
+
+export function windowLabel(value) {
+  const text = String(value || "");
+  const size = WINDOW_PIXELS.exec(text);
+  return size ? `${size[1]}×${size[2]}` : text;
+}
+
+// "" when width and height make a valid custom size, else the reason.
+export function customWindowError(width, height) {
+  if (!/^\d+$/.test(String(width)) || !/^\d+$/.test(String(height))) return "请填写宽和高（整数，逻辑像素）";
+  if (Number(width) < 320 || Number(width) > 7680) return "宽应在 320–7680 之间";
+  if (Number(height) < 240 || Number(height) > 4320) return "高应在 240–4320 之间";
+  return "";
+}
+
+export const customWindowValue = (width, height) => `${Number(width)}x${Number(height)}`;
+
 // The legacy persist.waydroid.fake_touch list: comma-separated package names
 // where "*" matches any text (Android SIMPLE_GLOB as Waydroid uses it).
 export function legacyTouchMatches(packageName, list) {
@@ -77,6 +121,8 @@ export function appTags({ packageName, row, props, fp, mode }) {
     if (touchState(props, packageName).enabled) tags.push("触屏兼容");
     const gpu = gpuLabel(props.gpu_identity?.[packageName]);
     if (gpu) tags.push(`GPU ${gpu}`);
+    const size = windowLabel(props.window_size?.[packageName]);
+    if (size) tags.push(`窗口 ${size}`);
   }
   return tags;
 }

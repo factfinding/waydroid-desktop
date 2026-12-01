@@ -1,6 +1,6 @@
 {
   "name": "waydroid-desktop",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "A desktop home for Android on LoongArch64 Linux",
   "license": "GPL-3.0-or-later",
@@ -12,7 +12,6 @@
     "test:ui": "node scripts/ui-smoke.cjs"
   },
   "dependencies": {
-    "@novnc/novnc": "1.7.0",
     "lucide-react": "1.59.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

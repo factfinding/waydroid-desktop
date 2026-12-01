@@ -7,16 +7,13 @@ const METHODS = new Set([
   "save-settings",
   "logs",
   "start",
+  "desktop",
   "stop",
   "install",
   "launch",
   "remove",
   "install-apk",
   "export-logs",
-  "tabs-start",
-  "tabs-state",
-  "tabs-focus",
-  "tabs-close",
   "berberis-status",
   "berberis",
   "app-setting",
@@ -26,7 +23,6 @@ const READS = new Set([
   "apps",
   "settings",
   "logs",
-  "tabs-state",
   "berberis-status",
 ]);
 const PACKAGE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
@@ -73,8 +69,25 @@ function validateBerberis(params) {
 }
 
 // Per-application Waydroid properties (app_props.py): GPU identity presets or
-// custom:<vendor>|<renderer> in printable ASCII, and touch compatibility.
+// custom:<vendor>|<renderer> in printable ASCII, touch compatibility, and the
+// window size: empty, an aspect ratio W:H or a host window size WxH.
 const GPU_IDENTITY = /^(?:|native|mali-g77|adreno-750|custom:[\x20-\x7b\x7d\x7e]+\|[\x20-\x7b\x7d\x7e]+)$/;
+
+const WINDOW_RATIO = /^[1-9][0-9]?:[1-9][0-9]?$/;
+const WINDOW_PIXELS = /^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})$/;
+
+function validWindowSize(value) {
+  if (typeof value !== "string") return false;
+  if (value === "" || WINDOW_RATIO.test(value)) return true;
+  const size = WINDOW_PIXELS.exec(value);
+  return (
+    Boolean(size) &&
+    +size[1] >= 320 &&
+    +size[1] <= 7680 &&
+    +size[2] >= 240 &&
+    +size[2] <= 4320
+  );
+}
 
 function validateAppSetting(params) {
   const keys = Object.keys(params).sort().join(",");
@@ -87,6 +100,8 @@ function validateAppSetting(params) {
   } else if (params.kind === "gpu") {
     if (typeof value !== "string" || value.length > 91 || !GPU_IDENTITY.test(value))
       throw new Error("无效的 GPU 标识");
+  } else if (params.kind === "window") {
+    if (!validWindowSize(value)) throw new Error("无效的窗口大小");
   } else throw new Error("无效的应用设置类型");
 }
 
@@ -124,11 +139,6 @@ function validate(method, params) {
   )
     throw new Error("无效操作");
   if (JSON.stringify(params).length > 16000) throw new Error("请求过长");
-  if (
-    ["tabs-focus", "tabs-close"].includes(method) &&
-    (!Number.isSafeInteger(params.id) || params.id < 1)
-  )
-    throw new Error("无效窗口编号");
   if (
     ["launch", "remove"].includes(method) &&
     (typeof params.package !== "string" ||

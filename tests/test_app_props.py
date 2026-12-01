@@ -11,12 +11,17 @@ class AppPropsTests(unittest.TestCase):
         for kind, value in (("touch", ""), ("touch", "0"), ("touch", "1"), ("gpu", ""),
                             ("gpu", "native"), ("gpu", "mali-g77"), ("gpu", "adreno-750"),
                             ("gpu", "custom:Qualcomm|Adreno (TM) 740"),
-                            ("gpu", "custom:" + "a" * 41 + "|" + "b" * 42)):
+                            ("gpu", "custom:" + "a" * 41 + "|" + "b" * 42),
+                            ("window", ""), ("window", "16:9"), ("window", "9:20"), ("window", "99:1"),
+                            ("window", "1280x720"), ("window", "320x240"), ("window", "7680x4320")):
             self.assertEqual(app_props.validate(kind, value), value)
         for kind, value in (("touch", "true"), ("touch", 1), ("gpu", "mali"), ("gpu", "custom:A|B|C"),
                             ("gpu", "custom:A|"), ("gpu", "custom: A|B"), ("gpu", "custom:A\n|B"),
                             ("gpu", "custom:马里|B"), ("gpu", "custom:" + "a" * 42 + "|" + "b" * 42),
-                            ("prop", "1")):
+                            ("prop", "1"), ("window", "16:0"), ("window", "0:9"), ("window", "100:9"),
+                            ("window", "1280X720"), ("window", "319x720"), ("window", "1280x239"),
+                            ("window", "7681x720"), ("window", "01280x720"), ("window", "16:9\n"),
+                            ("window", 1280)):
             with self.assertRaises(ValueError, msg=f"{kind} {value!r}"):
                 app_props.validate(kind, value)
 
@@ -56,6 +61,11 @@ class StatusPropsTests(unittest.TestCase):
     GETPROP = "\n".join([
         "[ro.waydroid.gpu_identity_per_app]: [1]",
         "[ro.waydroid.fake_touch_per_app]: [1]",
+        "[waydroid.window_size_per_app]: [1]",
+        "[persist.waydroid.window_size.com.miHoYo.ys.bilibili]: [16:9]",
+        "[persist.waydroid.window_size.tv.danmaku.bili]: [1280x720]",
+        "[persist.waydroid.window_size.com.a.b]: []",
+        "[persist.waydroid.window_size.bad;name]: [16:9]",
         "[persist.waydroid.fake_touch]: [com.blizzard.*,com.halfbrick.fruitninjafree]",
         "[persist.waydroid.fake_touch.com.halfbrick.fruitninjafree]: [1]",
         "[persist.waydroid.fake_touch.tv.danmaku.bili]: [0]",
@@ -68,13 +78,15 @@ class StatusPropsTests(unittest.TestCase):
 
     def test_getprop_output_becomes_per_app_settings(self):
         props = berberis.app_properties(self.GETPROP)
-        self.assertEqual(props["capabilities"], {"gpu_identity": True, "touch": True})
+        self.assertEqual(props["capabilities"], {"gpu_identity": True, "touch": True, "window_size": True})
+        self.assertEqual(props["window_size"],
+                         {"com.miHoYo.ys.bilibili": "16:9", "tv.danmaku.bili": "1280x720"})
         self.assertEqual(props["touch"], {"com.halfbrick.fruitninjafree": "1", "tv.danmaku.bili": "0"})
         self.assertEqual(props["touch_legacy"], "com.blizzard.*,com.halfbrick.fruitninjafree")
         self.assertEqual(props["gpu_identity"],
                          {"com.miHoYo.ys.bilibili": "custom:Qualcomm|Adreno (TM) 740"})
         self.assertEqual(berberis.app_properties("")["capabilities"],
-                         {"gpu_identity": False, "touch": False})
+                         {"gpu_identity": False, "touch": False, "window_size": False})
 
     def test_status_carries_the_per_app_settings(self):
         ctl = subprocess.CompletedProcess([], 0, stdout='{"aot":{"mode":"all"},"jit":{}}\n', stderr="")

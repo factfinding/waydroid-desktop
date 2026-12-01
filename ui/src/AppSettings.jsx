@@ -1,18 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { Check, Cpu, MonitorSmartphone, MousePointerClick, Play, Trash2, X } from "lucide-react";
+import { AppWindow, Check, Cpu, MonitorSmartphone, MousePointerClick, Play, Trash2, X } from "lucide-react";
 import { AppTranslation, Segmented } from "./Translation.jsx";
 import {
   GPU_CHOICES,
+  WINDOW_CHOICES,
   customGpuError,
   customGpuValue,
+  customWindowError,
+  customWindowValue,
   gpuChoice,
   touchState,
+  windowChoice,
 } from "./appsettings.mjs";
 
 // One application's settings, as a side panel of the app center: translation
-// (AOT policy, FP handling, caches), GL identity and touch compatibility.
-// `props` is status.app_props; translation changes go through `act`, the two
-// Waydroid properties through `onSetting(kind, value, message)`.
+// (AOT policy, FP handling, caches), window size, GL identity and touch
+// compatibility. `props` is status.app_props; translation changes go through
+// `act`, the Waydroid properties through `onSetting(kind, value, message)`.
 export default function AppSettings({
   app,
   launchable,
@@ -36,12 +40,23 @@ export default function AppSettings({
   const [vendor, setVendor] = useState(current.vendor);
   const [renderer, setRenderer] = useState(current.renderer);
   const touch = touchState(props, packageName);
+  const storedWindow = props?.window_size?.[packageName] || "";
+  const windowCurrent = windowChoice(storedWindow);
+  const [customWindow, setCustomWindow] = useState(windowCurrent.mode === "custom");
+  const [windowWidth, setWindowWidth] = useState(windowCurrent.width);
+  const [windowHeight, setWindowHeight] = useState(windowCurrent.height);
 
   useEffect(() => {
     setCustom(current.mode === "custom");
     setVendor(current.vendor);
     setRenderer(current.renderer);
   }, [packageName, stored]);
+
+  useEffect(() => {
+    setCustomWindow(windowCurrent.mode === "custom");
+    setWindowWidth(windowCurrent.width);
+    setWindowHeight(windowCurrent.height);
+  }, [packageName, storedWindow]);
 
   useEffect(() => {
     const close = (event) => event.key === "Escape" && onClose();
@@ -55,6 +70,10 @@ export default function AppSettings({
     !props ? "正在读取 Android 设置" : !supported ? "当前 Android 镜像不支持按应用设置，请更新镜像" : "";
   const gpuUnavailable = unavailable(props?.capabilities?.gpu_identity);
   const touchUnavailable = unavailable(props?.capabilities?.touch);
+  const windowUnavailable = unavailable(props?.capabilities?.window_size);
+  const windowMode = customWindow ? "custom" : windowCurrent.mode;
+  const windowError = customWindowError(windowWidth, windowHeight);
+  const windowSaved = "窗口大小已保存，完全退出并重新打开应用后生效";
 
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -94,6 +113,97 @@ export default function AppSettings({
             act={act}
             Button={Button}
           />
+        </section>
+
+        <section className="drawer-section">
+          <h3>
+            <AppWindow size={16} /> 窗口
+          </h3>
+          <div className="setting-row">
+            <div>
+              <strong>打开时的窗口大小</strong>
+              <p>
+                选一个比例时，窗口取这块屏幕八成范围内能放下的最大尺寸，换显示器也不用重设；也可以自己填写宽和高。
+                每次重新打开应用都按这里的大小；选“默认”则由 Android 决定。只在独立窗口模式下有效。应用不支持的比例，
+                Android 可能会调整窗口或给画面加黑边。
+              </p>
+            </div>
+          </div>
+          <div className="window-choices" role="radiogroup" aria-label={`${packageName} 的窗口大小`}>
+            {WINDOW_CHOICES.map(([key, title, use, shape]) => (
+              <button
+                key={key || "default"}
+                role="radio"
+                aria-checked={windowMode === key}
+                className={windowMode === key ? "selected" : ""}
+                disabled={Boolean(busy) || Boolean(windowUnavailable)}
+                onClick={() => {
+                  if (key === "custom") {
+                    setCustomWindow(true);
+                    return;
+                  }
+                  setCustomWindow(false);
+                  if (key !== windowCurrent.mode || windowCurrent.mode === "custom")
+                    onSetting("window", key, windowSaved);
+                }}
+              >
+                <span className="window-shape" aria-hidden="true">
+                  {shape && (
+                    <i
+                      style={
+                        shape[0] >= shape[1]
+                          ? { width: 26, height: Math.round((26 * shape[1]) / shape[0]) }
+                          : { width: Math.round((26 * shape[0]) / shape[1]), height: 26 }
+                      }
+                    />
+                  )}
+                </span>
+                <span className="window-text">
+                  <strong>{title}</strong>
+                  <small>{use}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          {windowMode === "custom" && (
+            <div className="gpu-custom">
+              <label>
+                <span>宽（逻辑像素）</span>
+                <input
+                  inputMode="numeric"
+                  value={windowWidth}
+                  maxLength={4}
+                  onChange={(e) => setWindowWidth(e.target.value.replace(/\D/g, ""))}
+                  placeholder="例如 1280"
+                />
+              </label>
+              <label>
+                <span>高（逻辑像素）</span>
+                <input
+                  inputMode="numeric"
+                  value={windowHeight}
+                  maxLength={4}
+                  onChange={(e) => setWindowHeight(e.target.value.replace(/\D/g, ""))}
+                  placeholder="例如 720"
+                />
+              </label>
+              <Button
+                icon={Check}
+                disabled={
+                  Boolean(busy) ||
+                  Boolean(windowError) ||
+                  Boolean(windowUnavailable) ||
+                  customWindowValue(windowWidth, windowHeight) === storedWindow
+                }
+                title={windowError}
+                onClick={() => onSetting("window", customWindowValue(windowWidth, windowHeight), windowSaved)}
+              >
+                保存
+              </Button>
+              {windowError && (windowWidth || windowHeight) && <span className="field-error">{windowError}</span>}
+            </div>
+          )}
+          {windowUnavailable && <p className="drawer-note">{windowUnavailable}</p>}
         </section>
 
         <section className="drawer-section">
@@ -178,7 +288,7 @@ export default function AppSettings({
           {touchUnavailable && <p className="drawer-note">{touchUnavailable}</p>}
         </section>
         <p className="drawer-note">
-          所有设置都在应用下次启动时生效：请先完全退出应用再打开。GPU 标识和触屏兼容不需要密码。
+          所有设置都在应用下次启动时生效：请先完全退出应用再打开。窗口大小、GPU 标识和触屏兼容不需要密码。
         </p>
       </aside>
     </div>

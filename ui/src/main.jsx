@@ -41,7 +41,6 @@ import {
   X,
 } from "lucide-react";
 import "./style.css";
-import AndroidView from "./AndroidView.jsx";
 import AppSettings from "./AppSettings.jsx";
 import { TranslationSettings, appFp, cacheRows, formatBytes } from "./Translation.jsx";
 import { appTags } from "./appsettings.mjs";
@@ -49,7 +48,6 @@ import { appTags } from "./appsettings.mjs";
 const api = window.desktop;
 const NAV = [
   ["home", LayoutDashboard, "工作台", "你的 Android，从这里开始"],
-  ["android", Monitor, "Android", "桌面和应用，都留在这个工作空间"],
   ["apps", Grid2X2, "应用中心", "打开、安装和设置 Android 应用"],
   ["settings", Settings2, "设置", "显示、翻译和外观，调整每一处细节"],
   ["install", Download, "安装与环境", "为 Android 准备一个舒适的运行环境"],
@@ -162,8 +160,6 @@ function AppTile({ app, disabled, onLaunch, onRemove, onSettings, tags }) {
 function Desktop() {
   const [page, setPage] = useState("home");
   const [snapshot, setSnapshot] = useState(null);
-  const [display, setDisplay] = useState({ active: false, windows: [] });
-  const [tabs, setTabs] = useState([]);
   const [busy, setBusy] = useState("");
   const busyRef = useRef(false);
   const operation = useRef(0);
@@ -202,23 +198,6 @@ function Desktop() {
   const currentNav = NAV.find((item) => item[0] === page);
 
   useEffect(() => {
-    if (!display.active) {
-      setTabs([]);
-      return;
-    }
-    setTabs((previous) => {
-      const result = [...previous];
-      for (const window of display.windows) {
-        if (!window.app_id.startsWith("waydroid.")) continue;
-        const packageName = window.app_id.slice("waydroid.".length);
-        if (!result.some((tab) => tab.package === packageName))
-          result.push({ package: packageName, name: window.title });
-      }
-      return result.length === previous.length ? previous : result;
-    });
-  }, [display]);
-
-  useEffect(() => {
     localStorage.setItem("desktop-theme", theme);
     const media = matchMedia("(prefers-color-scheme: dark)");
     const update = () =>
@@ -235,10 +214,7 @@ function Desktop() {
     const revision = operation.current;
     try {
       const value = await api.snapshot(full);
-      if (!busyRef.current && revision === operation.current) {
-        setSnapshot(value);
-        setDisplay(value.display);
-      }
+      if (!busyRef.current && revision === operation.current) setSnapshot(value);
     } catch (error) {
       setProblem(errorText(error));
     } finally {
@@ -267,30 +243,6 @@ function Desktop() {
       unsubscribe();
     };
   }, [refresh]);
-
-  useEffect(() => {
-    if (!display.active || !api) return;
-    let active = true;
-    let pending = false;
-    const timer = setInterval(async () => {
-      if (busyRef.current || pending) return;
-      pending = true;
-      const revision = operation.current;
-      try {
-        const value = await api.tabs();
-        if (active && !busyRef.current && revision === operation.current)
-          setDisplay(value);
-      } catch {
-        /* Mutating tasks can briefly hold the local bridge. */
-      } finally {
-        pending = false;
-      }
-    }, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [display.active]);
 
   useEffect(() => {
     if (!notice) return;
@@ -390,60 +342,15 @@ function Desktop() {
       await refresh(true);
     }
   }
+  // Android applications open as windows of the desktop session (in
+  // full-desktop mode, inside the Android desktop window).
   const launch = (app) =>
-    job(`打开 ${app.name}`, async () => {
-      if (!display.active) setDisplay(await api.startTabs());
-      const result = await api.launch(app.package);
-      setPage("android");
-      return result;
-    });
+    job(`打开 ${app.name}`, () => api.launch(app.package), `${app.name} 已在新窗口中打开`);
   const start = () =>
-    job(
-      "打开 Android 桌面",
-      async () => {
-        setDisplay(await api.startTabs());
-        setPage("android");
-        return true;
-      },
-      "Android 已连接到页签工作区",
-    );
+    job("启动 Android", () => api.start(), "Android 已启动，应用列表即将载入");
+  const showDesktop = () =>
+    job("打开 Android 桌面", () => api.desktop(), "Android 桌面已在新窗口中打开");
   const stop = () => job("停止 Android", () => api.stop());
-  const focusTab = (tab) =>
-    job("切换页签", async () => {
-      const windows = display.windows.filter(
-        (window) => window.app_id === "waydroid." + tab.package,
-      );
-      const target = windows.find((window) => window.focused) || windows[0];
-      if (target) setDisplay(await api.focusTab(target.id));
-      else await api.launch(tab.package);
-    });
-  const closeTab = (tab) =>
-    job("关闭页签", async () => {
-      // Closing a task can reconstruct its sibling surfaces with new IDs.
-      // Re-read after each close instead of retaining a stale window list.
-      let current = await api.tabs();
-      for (let attempt = 0; attempt < 16; attempt++) {
-        const target = current.windows.find(
-          (window) => window.app_id === "waydroid." + tab.package,
-        );
-        if (!target) break;
-        try {
-          await api.closeTab(target.id);
-        } catch (error) {
-          current = await api.tabs();
-          if (current.windows.some((window) => window.id === target.id))
-            throw error;
-        }
-        current = await api.tabs();
-      }
-      if (current.windows.some(
-        (window) => window.app_id === "waydroid." + tab.package,
-      )) throw new Error("应用仍在创建窗口，请稍后重试关闭页签");
-      setDisplay(current);
-      setTabs((previous) =>
-        previous.filter((item) => item.package !== tab.package),
-      );
-    });
   async function reloadApps() {
     await job("刷新应用列表", async () => {
       const values = await api.apps();
@@ -507,7 +414,7 @@ function Desktop() {
   async function restart() {
     await job("重启 Android", async () => {
       await api.stop();
-      setDisplay(await api.startTabs());
+      await api.start();
       setRestartRequired(false);
     });
   }
@@ -516,7 +423,7 @@ function Desktop() {
   const runtimeDescription = boot
     ? "应用和设置已经准备就绪。"
     : state.container === "FROZEN"
-      ? "打开 Android 桌面以恢复会话。"
+      ? "打开一个应用或 Android 桌面以恢复会话。"
       : state.session === "RUNNING"
         ? "系统正在启动，应用列表将自动载入。"
         : state.initialized
@@ -629,7 +536,7 @@ function Desktop() {
             <span className="avatar">W</span>
           </div>
         </header>
-        <main className={page === "android" ? "android-main" : undefined}>
+        <main>
           <div className="page-heading">
             <div>
               <h1>{currentNav[2]}</h1>
@@ -663,53 +570,6 @@ function Desktop() {
             </div>
           )}
 
-          {/* Keep the transport and virtual input devices alive across navigation. */}
-          {display.active && (
-            <div hidden={page !== "android"}>
-              <AndroidView
-                api={api}
-                display={display}
-                tabs={tabs}
-                apps={apps}
-                busy={Boolean(busy)}
-                onFocus={focusTab}
-                onClose={closeTab}
-                onDesktop={start}
-                onFocusWindow={(id) =>
-                  job("切换窗口", async () =>
-                    setDisplay(await api.focusTab(id)),
-                  )
-                }
-              />
-            </div>
-          )}
-          {page === "android" && !display.active && (
-            <Empty
-              icon={Monitor}
-              title="把 Android 打开在这里"
-              detail={
-                state.session === "RUNNING"
-                  ? "当前 Android 正在独立窗口中运行。停止后重新启动，即可接入页签工作区。"
-                  : "桌面与应用窗口将在这里显示，支持鼠标、键盘和页签切换。"
-              }
-            >
-              {state.session === "RUNNING" ? (
-                <Button icon={Power} onClick={stop} disabled={Boolean(busy)}>
-                  停止 Android
-                </Button>
-              ) : (
-                <Button
-                  icon={Play}
-                  kind="primary"
-                  onClick={start}
-                  disabled={!canStart}
-                >
-                  启动 Android
-                </Button>
-              )}
-            </Empty>
-          )}
-
           {page === "home" && (
             <>
               <section className="hero">
@@ -725,16 +585,25 @@ function Desktop() {
                   <p>{runtimeDescription}</p>
                   <div className="hero-actions">
                     {state.initialized ? (
-                      <Button
-                        icon={Play}
-                        kind="mint"
-                        disabled={!canStart}
-                        onClick={start}
-                      >
-                        {boot || state.container === "FROZEN"
-                          ? "打开 Android 桌面"
-                          : "启动 Android"}
-                      </Button>
+                      state.session === "RUNNING" ? (
+                        <Button
+                          icon={Monitor}
+                          kind="mint"
+                          disabled={!canStart}
+                          onClick={showDesktop}
+                        >
+                          打开 Android 桌面
+                        </Button>
+                      ) : (
+                        <Button
+                          icon={Play}
+                          kind="mint"
+                          disabled={!canStart}
+                          onClick={start}
+                        >
+                          启动 Android
+                        </Button>
+                      )
                     ) : (
                       <Button
                         icon={ArrowRight}
@@ -946,7 +815,7 @@ function Desktop() {
                   </span>
                 </h2>
                 <span className="section-caption">
-                  点击图标在页签中打开，右上角
+                  点击图标在新窗口中打开，右上角
                   <Settings2 size={12} />
                   打开应用设置
                 </span>
@@ -1123,12 +992,12 @@ function Desktop() {
                         <i />
                       </div>
                       <div className="mode-title">
-                        <strong>应用页签</strong>
+                        <strong>独立窗口</strong>
                         <span className="radio-indicator">
                           {draft?.seamless === true && <Check size={12} />}
                         </span>
                       </div>
-                      <p>Seamless 应用窗口在工作区中分别显示为页签。</p>
+                      <p>每个应用是一个桌面窗口，和其他程序一样切换、缩放。</p>
                     </button>
                     <button
                       className={`mode-card ${draft?.seamless === false ? "selected" : ""}`}
@@ -1147,14 +1016,14 @@ function Desktop() {
                           {draft?.seamless === false && <Check size={12} />}
                         </span>
                       </div>
-                      <p>所有应用在一个 Android 桌面页签内切换。</p>
+                      <p>所有应用在一个 Android 桌面窗口里打开和切换。</p>
                     </button>
                   </div>
                   <div className="setting-row">
                     <div>
                       <strong>完整桌面分辨率</strong>
                       <p>
-                        宽、高同时设为 0 使用默认值；桌面融合时跟随应用窗口。
+                        宽、高同时设为 0 使用默认值；独立窗口模式下每个应用的窗口大小在应用设置里调。
                       </p>
                     </div>
                     <div className="resolution-inputs">

@@ -32,10 +32,11 @@ test("IPC rejects other frames and origins", () => {
 test("no generic command or shell is callable", () => {
   for (const method of ["shell", "exec", "open-url", "__proto__"])
     assert.throws(() => validate(method, {}));
-  for (const method of ["tabs-video", "shutdown"])
+  // The removed tab workspace: no private display, video or window control.
+  for (const method of ["tabs-start", "tabs-state", "tabs-focus", "tabs-close", "tabs-video", "shutdown"])
     assert.throws(() => validate(method, {}));
-  for (const id of [true, "1] exec id", -1, 0, 2 ** 54])
-    assert.throws(() => validate("tabs-focus", { id }));
+  for (const method of ["start", "desktop", "stop"])
+    assert.doesNotThrow(() => validate(method, {}));
   for (const name of ["-h", "com.app;id", "../secret", null, 13])
     assert.throws(() => validate("launch", { package: name }));
   assert.doesNotThrow(() =>
@@ -50,6 +51,12 @@ test("per-application settings accept only the property contracts", () => {
     { package: "com.a.b", kind: "gpu", value: "" },
     { package: "com.a.b", kind: "gpu", value: "adreno-750" },
     { package: "com.a.b", kind: "gpu", value: "custom:Qualcomm|Adreno (TM) 740" },
+    { package: "com.a.b", kind: "window", value: "" },
+    { package: "com.a.b", kind: "window", value: "16:9" },
+    { package: "com.a.b", kind: "window", value: "9:20" },
+    { package: "com.a.b", kind: "window", value: "1280x720" },
+    { package: "com.a.b", kind: "window", value: "7680x4320" },
+    { package: "com.a.b", kind: "window", value: "320x240" },
   ])
     assert.doesNotThrow(() => validate("app-setting", params), JSON.stringify(params));
   for (const params of [
@@ -66,6 +73,17 @@ test("per-application settings accept only the property contracts", () => {
     { package: "com.a.b", kind: "gpu", value: "custom:A\n|B" },
     { package: "com.a.b", kind: "gpu", value: "custom:" + "a".repeat(80) + "|bbbb" },
     { package: "com.a.b", kind: "gpu", value: 1 },
+    { package: "com.a.b", kind: "window", value: "16:0" },
+    { package: "com.a.b", kind: "window", value: "0:9" },
+    { package: "com.a.b", kind: "window", value: "100:9" },
+    { package: "com.a.b", kind: "window", value: "1280X720" },
+    { package: "com.a.b", kind: "window", value: "1280x720x1" },
+    { package: "com.a.b", kind: "window", value: "319x720" },
+    { package: "com.a.b", kind: "window", value: "1280x239" },
+    { package: "com.a.b", kind: "window", value: "7681x720" },
+    { package: "com.a.b", kind: "window", value: "01280x720" },
+    { package: "com.a.b", kind: "window", value: " 16:9" },
+    { package: "com.a.b", kind: "window", value: 16 },
   ])
     assert.throws(() => validate("app-setting", params), JSON.stringify(params));
 });

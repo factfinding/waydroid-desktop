@@ -4,6 +4,22 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
+## 0.9 删除内嵌页签，按应用的窗口大小（2026-12-01）
+
+- 删除 0.3 起的内嵌 Android 页签工作区：私有 Sway、WayVNC 采集、Electron 视频
+  传输与输入注入（`display.py`、`AndroidView.jsx`、`electron/video.cjs`、两个页签冒烟
+  脚本），以及对 `sway`、`wayvnc` 和 noVNC 的依赖。应用以独立窗口打开（Waydroid
+  多窗口模式），画面走 hwcomposer 的 DMA-BUF，不经过本应用；关闭本应用不停止 Android。
+- 工作台的“启动 Android”在后台启动会话（`waydroid session start`），“打开 Android
+  桌面”在一个窗口里显示完整界面（`waydroid show-full-ui`）。打开应用时 Android 如未
+  运行，由 `waydroid app launch` 启动会话并打开应用。GTK 前端的“启动 Android”保留
+  原行为（同时显示完整桌面）。
+- 应用设置新增“窗口”：`persist.waydroid.window_size.<包名>`，取值为空、比例 `W:H`
+  或 `宽x高`（逻辑像素）。Android 侧由 lineage-sdk 的 `WayDroidService` 在宿主启动
+  应用时设置启动边界：比例取屏幕八成范围内能放下的最大窗口，宽x高乘以
+  `waydroid.display_scale`，居中；它在启动时设置 `waydroid.window_size_per_app=1`。
+- 下文 0.3 的页签记录是历史结果。
+
 ## 0.3 内嵌 Android 页签
 
 显示链路为 Android → 私有 headless Sway → WayVNC Unix socket → Electron IPC

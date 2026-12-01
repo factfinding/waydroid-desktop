@@ -104,8 +104,6 @@ class Session:
                                     stdin=subprocess.DEVNULL, start_new_session=True)
 
     def ensure_display(self):
-        if self.env.get("WAYDROID_DESKTOP_PRIVATE_DISPLAY") == "1":
-            return
         if wayland_available():
             return
         if not os.environ.get("DISPLAY") or not os.environ.get("XDG_RUNTIME_DIR"):
@@ -125,7 +123,7 @@ class Session:
                 raise RuntimeError("等待 Weston 显示超时")
         self.env["WAYLAND_DISPLAY"] = socket.name
 
-    def start(self):
+    def check(self):
         if os.geteuid() == 0:
             raise RuntimeError("不能以 root 启动图形会话")
         report = collect()
@@ -134,23 +132,45 @@ class Session:
         if failures:
             raise RuntimeError("无法启动：" + "；".join(item["detail"] for item in failures))
         self.ensure_display()
-        state = status()
-        if state["session"] != "RUNNING":
-            if self.child is None or self.child.poll() is not None:
-                # The upstream full-UI path starts a foreground session. A first
-                # background boot can wait for display activation indefinitely.
-                self.child = self.spawn(["waydroid", "show-full-ui"])
-            for _ in range(60):
-                current = status()
-                if current["session"] == "RUNNING" and current["container"] == "RUNNING":
-                    break
-                if self.child.poll() is not None:
-                    raise RuntimeError(f"Android 会话启动失败，日志：{self.log_dir / 'session.log'}")
-                time.sleep(1)
-            else:
-                raise RuntimeError("Android 会话仍未就绪，请查看会话日志")
-        else:
+
+    def boot(self, command):
+        """Starts the Android session as `command`, a Waydroid command that
+        stays in the foreground as the session (session start, show-full-ui or
+        app launch), on the desktop's own Wayland display, and waits until the
+        session runs. Applications then open as windows of the desktop.
+        Returns whether it ran `command`: a start already in progress is
+        waited for instead."""
+        spawned = self.child is None or self.child.poll() is not None
+        if spawned:
+            self.child = self.spawn(["waydroid", *command])
+        for _ in range(60):
+            current = status()
+            if current["session"] == "RUNNING" and current["container"] == "RUNNING":
+                return spawned
+            if self.child.poll() is not None:
+                raise RuntimeError(f"Android 会话启动失败，日志：{self.log_dir / 'session.log'}")
+            time.sleep(1)
+        raise RuntimeError("Android 会话仍未就绪，请查看会话日志")
+
+    def start(self, show_desktop=False):
+        """Starts Android in the background, or with show_desktop also shows
+        the full Android desktop in its own window."""
+        self.check()
+        if status()["session"] != "RUNNING" and \
+                self.boot(["show-full-ui"] if show_desktop else ["session", "start"]):
+            return
+        if show_desktop:
             self.spawn(["waydroid", "show-full-ui"])
+
+    def open_app(self, package):
+        """Opens an application in its own window, starting Android first if
+        needed (Waydroid then launches it once the session runs)."""
+        if not re.fullmatch(r"[A-Za-z0-9_.]+", package):
+            raise ValueError("无效的 Android 包名")
+        self.check()
+        if status()["session"] != "RUNNING" and self.boot(["app", "launch", package]):
+            return
+        self.launch(package)
 
     def stop(self):
         user_command(["session", "stop"])

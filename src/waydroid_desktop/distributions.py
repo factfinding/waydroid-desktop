@@ -14,7 +14,7 @@ class Debian:
         "lxc", "python3-gbinder", "python3-gi", "gir1.2-gtk-3.0", "python3-dbus",
         "dbus", "polkitd", "iptables", "dnsmasq-base", "iproute2", "kmod",
         "ca-certificates", "zstd", "curl", "weston", "libegl1", "libgl1-mesa-dri",
-        "pipewire-pulse", "sway", "wayvnc",
+        "pipewire-pulse",
     )
 
     def dependency_commands(self, runtime_package):
@@ -39,8 +39,7 @@ class Aosc:
     packages: tuple = (
         "lxc", "gbinder-python", "pygobject-3", "gtk-3", "dbus-python", "dbus",
         "polkit", "nftables", "iptables", "dnsmasq", "iproute2", "kmod", "ca-certs",
-        "zstd", "curl", "weston", "libglvnd", "mesa", "pipewire", "sway", "wayvnc",
-        "pyclip",
+        "zstd", "curl", "weston", "libglvnd", "mesa", "pipewire", "pyclip",
     )
 
     def dependency_commands(self, runtime_package):

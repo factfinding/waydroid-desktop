@@ -1,6 +1,7 @@
-"""Per-application Waydroid settings: GL vendor/renderer and mouse-as-touch.
+"""Per-application Waydroid settings: GL vendor/renderer, mouse-as-touch and
+the window size.
 
-Both are independent persist properties per package, one byte or one short
+They are independent persist properties per package, one byte or one short
 string each, set as the desktop user through `waydroid prop set` (no
 administrator authorization) and read back before success is reported. An
 application reads them when it next starts. The values follow the contracts
@@ -12,6 +13,12 @@ of the paired image (the same as waydroid-helper's):
 - persist.waydroid.fake_touch.<package>: empty (follow the legacy
   persist.waydroid.fake_touch list), 1 (mouse input becomes touch input) or 0.
   Needs ro.waydroid.fake_touch_per_app=1.
+- persist.waydroid.window_size.<package>: empty (Android's own window bounds:
+  the size the app last had, the size it declares, or the default), an aspect
+  ratio W:H (the largest window of that shape within 80% of the display), or
+  WxH, a window size in host logical pixels. It applies when a launch from the
+  host creates the app's task, in multi-window mode. Needs
+  waydroid.window_size_per_app=1, which the image's WayDroidService sets.
 """
 
 import re
@@ -19,11 +26,14 @@ import re
 from .runtime import user_command
 
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-PREFIXES = {"gpu": "persist.waydroid.gpu_identity.", "touch": "persist.waydroid.fake_touch."}
+PREFIXES = {"gpu": "persist.waydroid.gpu_identity.", "touch": "persist.waydroid.fake_touch.",
+            "window": "persist.waydroid.window_size."}
 GPU_PRESETS = ("", "native", "mali-g77", "adreno-750")
 TOUCH_VALUES = ("", "0", "1")
 MAX_VALUE = 91  # Android PROP_VALUE_MAX less the terminator.
 PRINTABLE = re.compile(r"[\x20-\x7b\x7d\x7e]+")  # Printable ASCII without '|'.
+WINDOW_RATIO = re.compile(r"[1-9][0-9]?:[1-9][0-9]?")
+WINDOW_PIXELS = re.compile(r"([1-9][0-9]{2,3})x([1-9][0-9]{2,3})")
 
 
 def property_for(kind, package):
@@ -41,6 +51,13 @@ def validate(kind, value):
     if kind == "touch":
         if value not in TOUCH_VALUES:
             raise ValueError("无效的触屏兼容设置")
+        return value
+    if kind == "window":
+        if value == "" or WINDOW_RATIO.fullmatch(value):
+            return value
+        size = WINDOW_PIXELS.fullmatch(value)
+        if not size or not 320 <= int(size.group(1)) <= 7680 or not 240 <= int(size.group(2)) <= 4320:
+            raise ValueError("窗口大小应为比例（如 16:9）或“宽x高”（宽 320–7680，高 240–4320）")
         return value
     if kind != "gpu":
         raise ValueError("无效的应用设置类型")

@@ -52,12 +52,16 @@ ESTIMATE_PROPERTY = "berberis.fast_estimate"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 BASE_PROP = "/var/lib/waydroid/waydroid_base.prop"
 # Per-application Waydroid settings the status also reports (app_props.py
-# changes them as the desktop user): GL vendor/renderer and mouse-as-touch.
+# changes them as the desktop user): GL vendor/renderer, mouse-as-touch and
+# the window size.
 GPU_IDENTITY_PREFIX = "persist.waydroid.gpu_identity."
 TOUCH_PREFIX = "persist.waydroid.fake_touch."
 TOUCH_LEGACY = "persist.waydroid.fake_touch"
+WINDOW_SIZE_PREFIX = "persist.waydroid.window_size."
 GPU_IDENTITY_CAPABILITY = "ro.waydroid.gpu_identity_per_app"
 TOUCH_CAPABILITY = "ro.waydroid.fake_touch_per_app"
+# Set at boot by a WayDroidService that reads the window sizes.
+WINDOW_SIZE_CAPABILITY = "waydroid.window_size_per_app"
 GETPROP_LINE = re.compile(r"\[([^\]]+)\]: \[(.*)\]")
 
 
@@ -240,10 +244,11 @@ def apply_fz(words, state):
 
 
 def app_properties(output):
-    """The per-application GPU identity and touch settings in `getprop`
-    output, with the image's capabilities and the legacy touch list."""
-    result = {"gpu_identity": {}, "touch": {}, "touch_legacy": "",
-              "capabilities": {"gpu_identity": False, "touch": False}}
+    """The per-application GPU identity, touch and window size settings in
+    `getprop` output, with the image's capabilities and the legacy touch
+    list."""
+    result = {"gpu_identity": {}, "touch": {}, "touch_legacy": "", "window_size": {},
+              "capabilities": {"gpu_identity": False, "touch": False, "window_size": False}}
     for line in output.splitlines():
         match = GETPROP_LINE.fullmatch(line.strip())
         if not match:
@@ -253,6 +258,8 @@ def app_properties(output):
             result["capabilities"]["gpu_identity"] = value == "1"
         elif key == TOUCH_CAPABILITY:
             result["capabilities"]["touch"] = value == "1"
+        elif key == WINDOW_SIZE_CAPABILITY:
+            result["capabilities"]["window_size"] = value == "1"
         elif key == TOUCH_LEGACY:
             result["touch_legacy"] = value
         elif key.startswith(GPU_IDENTITY_PREFIX):
@@ -263,6 +270,10 @@ def app_properties(output):
             package = key[len(TOUCH_PREFIX):]
             if PACKAGE.fullmatch(package) and value in ("0", "1"):
                 result["touch"][package] = value
+        elif key.startswith(WINDOW_SIZE_PREFIX):
+            package = key[len(WINDOW_SIZE_PREFIX):]
+            if PACKAGE.fullmatch(package) and value:
+                result["window_size"][package] = value
     return result
 
 

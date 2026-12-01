@@ -253,7 +253,7 @@ class Window(Adw.ApplicationWindow):
             prepare = any(item["id"] == "syscalls" and item["state"] == "fix" for item in report["checks"])
             if code or prepare:
                 self.helper("start-service")
-            self.session.start()
+            self.session.start(show_desktop=True)
         self.run_job("启动 Android", worker)
 
     def toggle_seamless(self, switch, enabled):

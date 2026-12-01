@@ -5,7 +5,7 @@ import tempfile
 import shutil
 import subprocess
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from waydroid_desktop import doctor, installer, runtime
 
@@ -153,15 +153,60 @@ class RuntimeTests(unittest.TestCase):
                 runtime.Session().launch("--help;touch /tmp/bad")
             run.assert_not_called()
 
-    def test_first_boot_uses_foreground_display_path(self):
+    def boot_patches(self, session, statuses, process):
+        return (patch.object(runtime.os, "geteuid", return_value=1000),
+                patch.object(runtime, "collect", return_value={"checks": []}),
+                patch.object(session, "ensure_display"),
+                patch.object(runtime, "status", side_effect=statuses),
+                patch.object(session, "spawn", return_value=process))
+
+    def run_session(self, statuses, action):
         session = runtime.Session()
         process = Mock()
         process.poll.return_value = None
-        statuses = [{"session": "STOPPED", "container": "UNKNOWN"},
-                    {"session": "RUNNING", "container": "RUNNING"}]
-        with patch.object(runtime.os, "geteuid", return_value=1000), patch.object(runtime, "collect", return_value={"checks": []}), patch.object(session, "ensure_display"), patch.object(runtime, "status", side_effect=statuses), patch.object(session, "spawn", return_value=process) as spawn:
-            session.start()
-            spawn.assert_called_once_with(["waydroid", "show-full-ui"])
+        patches = self.boot_patches(session, statuses, process)
+        with patches[0], patches[1], patches[2], patches[3], patches[4] as spawn, \
+                patch.object(runtime, "user_command") as command:
+            action(session)
+        return spawn, command
+
+    STOPPED = {"session": "STOPPED", "container": "UNKNOWN"}
+    RUNNING = {"session": "RUNNING", "container": "RUNNING"}
+
+    def test_start_boots_android_in_the_background(self):
+        spawn, _ = self.run_session([self.STOPPED, self.RUNNING], lambda s: s.start())
+        spawn.assert_called_once_with(["waydroid", "session", "start"])
+
+    def test_desktop_boots_with_the_full_ui_window(self):
+        spawn, _ = self.run_session([self.STOPPED, self.RUNNING], lambda s: s.start(show_desktop=True))
+        spawn.assert_called_once_with(["waydroid", "show-full-ui"])
+
+    def test_desktop_of_a_running_session_opens_a_window(self):
+        spawn, _ = self.run_session([self.RUNNING], lambda s: s.start(show_desktop=True))
+        spawn.assert_called_once_with(["waydroid", "show-full-ui"])
+
+    def test_start_of_a_running_session_opens_nothing(self):
+        spawn, command = self.run_session([self.RUNNING], lambda s: s.start())
+        spawn.assert_not_called()
+        command.assert_not_called()
+
+    def test_open_app_of_a_stopped_session_boots_with_the_app(self):
+        spawn, command = self.run_session([self.STOPPED, self.RUNNING], lambda s: s.open_app("com.a.b"))
+        spawn.assert_called_once_with(["waydroid", "app", "launch", "com.a.b"])
+        command.assert_not_called()
+
+    def test_open_app_of_a_running_session_launches_it(self):
+        spawn, command = self.run_session([self.RUNNING], lambda s: s.open_app("com.a.b"))
+        spawn.assert_not_called()
+        command.assert_called_once_with(["app", "launch", "com.a.b"], env=ANY)
+
+    def test_open_app_rejects_bad_package_before_execution(self):
+        session = runtime.Session()
+        with patch.object(session, "spawn") as spawn, patch.object(runtime, "user_command") as run:
+            with self.assertRaises(ValueError):
+                session.open_app("--help;touch /tmp/bad")
+            spawn.assert_not_called()
+            run.assert_not_called()
 
 
 class InstallerTests(unittest.TestCase):
