@@ -15,6 +15,26 @@ from . import __version__, app_props, berberis, doctor, runtime, settings
 
 HELPER = "/usr/libexec/waydroid-desktop-helper"
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+")
+# The installed image manifest, or the source tree's when run from a checkout.
+RELEASES = (Path("/usr/share/waydroid-desktop/release.json"),
+            Path(__file__).resolve().parents[2] / "data/release.json")
+
+
+def release_summary():
+    """The paired image release the installer installs, for the install page:
+    its tag, description and the compressed image downloads."""
+    for path in RELEASES:
+        try:
+            manifest = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        images = manifest.get("images", {})
+        return {"release": str(manifest.get("release", "")),
+                "description": str(manifest.get("description", "")),
+                "page": str(manifest.get("page", "")),
+                "downloads": [{"file": name + ".img.zst", "url": str(item.get("url", "")),
+                               "size": item.get("size")} for name, item in sorted(images.items())]}
+    return None
 
 
 class Service:
@@ -28,10 +48,14 @@ class Service:
         self.history.append(str(message))
         self.emit({"event": "progress", "message": str(message), **extra})
 
-    def helper(self, operation, software=False):
+    def helper(self, operation, software=False, images=None):
         if operation not in ("install", "start-service") or type(software) is not bool:
             raise ValueError("无效的安装操作")
-        args = ["pkexec", HELPER, operation] + (["--software"] if software else [])
+        if images is not None and (operation != "install" or not isinstance(images, str)
+                                   or not os.path.isabs(images) or not os.path.isdir(images)):
+            raise ValueError("请选择已下载镜像所在的文件夹")
+        args = ["pkexec", HELPER, operation] + (["--software"] if software else []) + \
+            (["--images", images] if images else [])
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True) as process:
             for line in process.stdout:
@@ -51,6 +75,7 @@ class Service:
         state = runtime.status()
         state["initialized"] = doctor.is_initialized()
         return {"state": state, "report": self.report, "version": __version__,
+                "release": release_summary(),
                 "runtime_blockers": doctor.runtime_blockers(self.report)}
 
     def require_boot(self):
@@ -168,7 +193,9 @@ class Service:
             software = params.get("software", False)
             if type(software) is not bool:
                 raise ValueError("无效的软件渲染设置")
-            self.helper("install", software)
+            # A folder with the downloaded images, chosen in the main process's
+            # dialog (never a renderer-supplied path).
+            self.helper("install", software, params.get("images"))
         elif method in ("launch", "remove"):
             self.require_boot()
             package = params.get("package", "")

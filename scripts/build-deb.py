@@ -20,7 +20,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "1dd74506aa85ac0a8dab72c985b3e35b83b5efb5"
 RUNTIME_VERSION = "1.6.3+la64.20261018.1"
-VERSION = "0.9.0"
+# The package version is the application's own (src/waydroid_desktop/__init__.py).
+VERSION = next(line.split('"')[1] for line in (ROOT / "src/waydroid_desktop/__init__.py").read_text().splitlines()
+               if line.startswith("__version__ = "))
 DISTROS = {
     "debian": dict(
         runtime="waydroid-runtime.deb",

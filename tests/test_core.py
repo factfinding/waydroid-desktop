@@ -1,5 +1,7 @@
 import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import shutil
@@ -319,6 +321,77 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "仍不可用"):
                 installer.prepare_syscalls(report)
         self.assertFalse(modules.exists())
+
+    def local_image(self, payload=b"compressed system image\x00" * 1000):
+        """A downloaded-images folder with system.img.zst, its manifest item,
+        and a patched empty cache."""
+        cache = self.root / "cache"
+        cache.mkdir(exist_ok=True)
+        patcher = patch.object(installer, "CACHE", cache)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        folder = self.root / "downloads"
+        folder.mkdir(exist_ok=True)
+        (folder / "system.img.zst").write_bytes(payload)
+        item = {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+        return cache, folder, item
+
+    def test_downloaded_image_is_imported_after_verification(self):
+        cache, folder, item = self.local_image()
+        target = installer.fetch("system", item, str(folder))
+        self.assertEqual(target, cache / "system.img.zst")
+        self.assertEqual(target.read_bytes(), (folder / "system.img.zst").read_bytes())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(list(cache.glob("*.part")), [])
+
+    def test_downloaded_image_of_another_release_is_not_imported(self):
+        cache, folder, item = self.local_image()
+        for change, message in ((dict(size=item["size"] + 1), "大小"), (dict(sha256="0" * 64), "校验失败")):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, message):
+                installer.fetch("system", {**item, **change}, str(folder))
+            self.assertEqual(list(cache.iterdir()), [])
+
+    def test_downloaded_image_must_be_a_regular_file(self):
+        cache, folder, item = self.local_image()
+        real = folder / "system.img.zst"
+        other = self.root / "elsewhere"
+        other.mkdir()
+        real.rename(other / "system.img.zst")
+        (folder / "system.img.zst").symlink_to(other / "system.img.zst")
+        with self.assertRaisesRegex(RuntimeError, "没有可读的"):
+            installer.fetch("system", item, str(folder))
+        (folder / "system.img.zst").unlink()
+        os.mkfifo(folder / "system.img.zst")
+        with self.assertRaisesRegex(RuntimeError, "不是普通文件"):
+            installer.fetch("system", item, str(folder))
+        (folder / "system.img.zst").unlink()
+        with self.assertRaisesRegex(RuntimeError, "没有可读的"):
+            installer.fetch("system", item, str(folder))
+        self.assertEqual(list(cache.iterdir()), [])
+
+    def test_verified_cache_wins_over_the_downloaded_folder(self):
+        cache, folder, item = self.local_image()
+        (cache / "system.img.zst").write_bytes((folder / "system.img.zst").read_bytes())
+        (folder / "system.img.zst").unlink()
+        with patch.object(installer, "import_local") as imported:
+            self.assertEqual(installer.fetch("system", item, str(folder)), cache / "system.img.zst")
+            imported.assert_not_called()
+
+    def test_install_passes_the_downloaded_folder_to_every_image(self):
+        with patch.object(installer, "trusted_path"), patch.object(installer, "unpack"), \
+                patch.object(installer, "fetch", return_value=Path("cached")) as fetch:
+            installer.publish_images(self.manifest, "/downloads")
+        self.assertEqual([call.args[0] for call in fetch.call_args_list], ["system", "vendor"])
+        self.assertTrue(all(call.args[2] == "/downloads" for call in fetch.call_args_list))
+
+    def test_images_option_needs_an_absolute_folder_and_install(self):
+        with patch.object(installer.os, "geteuid", return_value=0), patch.object(installer, "install") as install, \
+                patch("sys.stderr", new_callable=io.StringIO):
+            for argv in (["install", "--images", "downloads"], ["install", "--images", str(self.root / "missing")],
+                         ["start-service", "--images", str(self.root)]):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    installer.privileged_main(argv)
+            install.assert_not_called()
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
     def test_real_decompressor_accepts_correct_image(self):

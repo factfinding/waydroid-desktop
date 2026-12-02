@@ -87,11 +87,61 @@ def atomic_json(path, content):
     temp.replace(path)
 
 
-def fetch(name, item):
+def import_local(name, item, directory):
+    """Copies <directory>/<name>.img.zst, downloaded by the user in any way,
+    into the cache through one descriptor and hashes what it copies: only a
+    copy with the release's size and SHA-256 is used, so the source may be in
+    a directory the user controls."""
+    target = CACHE / (name + ".img.zst")
+    part = target.with_suffix(".part")
+    source = Path(directory) / (name + ".img.zst")
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError as exc:
+        raise RuntimeError(f"所选文件夹里没有可读的 {source.name}：{exc.strerror}") from None
+    hasher = hashlib.sha256()
+    copied = 0
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError(f"{source} 不是普通文件")
+        if info.st_size != item["size"]:
+            raise RuntimeError(f"{source.name} 的大小是 {info.st_size} 字节，本版本应为 {item['size']} 字节；"
+                               "请确认下载完整且版本一致")
+        with os.fdopen(os.dup(fd), "rb") as stream, part.open("wb") as out:
+            while chunk := stream.read(4 * 1024 * 1024):
+                copied += len(chunk)
+                if copied > item["size"]:
+                    raise RuntimeError(f"{source.name} 在复制时被改动")
+                hasher.update(chunk)
+                out.write(chunk)
+                if copied % (256 * 1024 * 1024) < len(chunk):
+                    base = 0.35 if name == "system" else 0.55
+                    emit("step", f"正在导入 {name}：{copied / 1024**2:.0f} / {item['size'] / 1024**2:.0f} MiB",
+                         progress=base + 0.15 * copied / item["size"])
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    finally:
+        os.close(fd)
+    if copied != item["size"] or hasher.hexdigest() != item["sha256"]:
+        part.unlink(missing_ok=True)
+        raise RuntimeError(f"{source.name} 校验失败：它不是本版本的镜像，或下载不完整")
+    part.chmod(0o644)
+    part.replace(target)
+    emit("log", f"已导入并校验本地 {name} 镜像")
+    return target
+
+
+def fetch(name, item, local=None):
     target = CACHE / (name + ".img.zst")
     if target.exists() and target.stat().st_size == item["size"] and digest(target) == item["sha256"]:
         emit("log", f"复用已校验的 {name} 下载缓存")
         return target
+    if local is not None:
+        return import_local(name, item, local)
     part = target.with_suffix(".part")
     if part.exists() and part.stat().st_size == item["size"]:
         if digest(part) == item["sha256"]:
@@ -100,8 +150,10 @@ def fetch(name, item):
         part.unlink()
     if part.exists() and part.stat().st_size > item["size"]:
         part.unlink()
+    # No limit on the total time: a slow but moving download (GitHub can serve
+    # tens of KB/s) finishes; one below 1 KiB/s for two minutes fails, resumable.
     args = ["/usr/bin/curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
-            "--connect-timeout", "30", "--max-time", "7200", "--retry", "3",
+            "--connect-timeout", "30", "--retry", "3",
             "--speed-limit", "1024", "--speed-time", "120", "--silent", "--show-error",
             "--max-filesize", str(item["size"]), "--continue-at", "-", "--output", str(part), item["url"]]
     with tempfile.TemporaryFile() as errors:
@@ -122,7 +174,8 @@ def fetch(name, item):
                 raise
         if code:
             errors.seek(0)
-            raise RuntimeError("镜像下载失败，缓存已保留，可重试：" + errors.read(2000).decode(errors="replace"))
+            raise RuntimeError("镜像下载失败，缓存已保留，可重试；也可以先用其他方式下载，再在安装页选择"
+                               "“使用已下载的镜像”：" + errors.read(2000).decode(errors="replace"))
     if part.stat().st_size != item["size"] or digest(part) != item["sha256"]:
         part.unlink()
         raise RuntimeError(f"{name} 下载校验失败；未写入镜像，下次安装将重新下载")
@@ -155,8 +208,10 @@ def unpack(source, destination, expected):
     destination.chmod(0o644)
 
 
-def publish_images(manifest):
-    """Validate BOTH images before a directory rename; never overwrite user images."""
+def publish_images(manifest, local=None):
+    """Validate BOTH images before a directory rename; never overwrite user images.
+    With `local`, a directory holding the release's .img.zst files is used
+    instead of downloading."""
     if IMAGES.exists():
         if all((IMAGES / (name + ".img")).is_file() and
                digest(IMAGES / (name + ".img")) == item["image_sha256"]
@@ -170,8 +225,8 @@ def publish_images(manifest):
         stage = Path(temp) / "images"
         stage.mkdir(mode=0o755)
         for index, (name, item) in enumerate(manifest["images"].items()):
-            emit("step", f"下载并校验 {name} 镜像", progress=0.35 + index * 0.2)
-            source = fetch(name, item)
+            emit("step", f"{'导入' if local else '下载'}并校验 {name} 镜像", progress=0.35 + index * 0.2)
+            source = fetch(name, item, local)
             emit("log", f"解压并校验 {name} 原始镜像")
             unpack(source, stage / (name + ".img"), item["image_sha256"])
         stage.rename(IMAGES)
@@ -191,7 +246,7 @@ def prepare_syscalls(report):
             MODULES.write_text("# Required by the bundled LoongArch64 Android image.\nla_ow_syscall\n")
 
 
-def install(software=False):
+def install(software=False, images=None):
     report = doctor.collect()
     doctor.check_for_install(report)
     prepare_syscalls(report)
@@ -224,7 +279,7 @@ def install(software=False):
     code, linked = doctor.command(["ldd", "/usr/bin/lxc-start"])
     if code or "libseccomp" not in linked:
         raise RuntimeError("安装的 LXC 未检测到 libseccomp 支持，请检查发行版 LXC 构建")
-    publish_images(manifest)
+    publish_images(manifest, images)
     receipt = dict(release=manifest["release"], phase="initializing", software=software)
     atomic_json(STATE / "receipt.json", receipt)
     emit("step", "初始化 Android 容器", progress=0.85)
@@ -252,9 +307,14 @@ def privileged_main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("install", "start-service"))
     parser.add_argument("--software", action="store_true")
+    parser.add_argument("--images", metavar="DIR",
+                        help="已下载的 system.img.zst 和 vendor.img.zst 所在的文件夹（代替下载）")
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
         parser.error("请通过桌面程序的授权提示或 sudo 执行")
+    if args.images is not None and (args.operation != "install" or not os.path.isabs(args.images)
+                                    or not os.path.isdir(args.images)):
+        parser.error("--images 需要一个已存在文件夹的绝对路径，且只用于 install")
     os.umask(0o022)
     # A fixed environment also protects subprocess calls made by shared probes.
     os.environ.clear()
@@ -269,7 +329,7 @@ def privileged_main(argv):
             except BlockingIOError:
                 raise RuntimeError("另一个安装任务正在运行，请等待其完成") from None
             if args.operation == "install":
-                install(args.software)
+                install(args.software, args.images)
             else:
                 if not CONFIG.exists():
                     raise RuntimeError("请先完成安装")

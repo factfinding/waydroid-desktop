@@ -188,6 +188,7 @@ function Desktop() {
   );
   const state = snapshot?.state || {};
   const report = snapshot?.report;
+  const release = snapshot?.release;
   const boot = state.boot === true;
   const blockers = snapshot?.runtime_blockers || [];
   const canStart = Boolean(state.initialized && blockers.length === 0 && !busy);
@@ -1153,7 +1154,11 @@ function Desktop() {
                   <h2>
                     LineageOS 23.2 <span>/ Android 16</span>
                   </h2>
-                  <p>v0.2.3 · 2026.09.19 · 含 Google 服务与 Play 商店</p>
+                  <p>
+                    {release
+                      ? `${release.release} · ${release.description}`
+                      : "正在读取镜像信息"}
+                  </p>
                 </div>
                 <span className="badge">LoongArch64</span>
               </section>
@@ -1220,22 +1225,54 @@ function Desktop() {
                     <ShieldCheck size={16} /> 安装依赖和镜像需要管理员授权。已有
                     Android 数据会保留。
                   </p>
-                  <Button
-                    icon={state.initialized ? Check : Download}
-                    kind="primary"
-                    disabled={
-                      !report ||
-                      installBlocked ||
-                      state.initialized ||
-                      Boolean(busy)
-                    }
-                    onClick={() =>
-                      job("安装 Android 环境", () => api.install(software))
-                    }
-                  >
-                    {state.initialized ? "环境已安装" : "安装 Android 环境"}
-                  </Button>
+                  <div className="install-actions">
+                    <Button
+                      icon={FolderOpen}
+                      disabled={
+                        !report ||
+                        installBlocked ||
+                        state.initialized ||
+                        Boolean(busy)
+                      }
+                      title="镜像已经用浏览器或下载工具下载好时，从所在文件夹安装"
+                      onClick={() =>
+                        job("安装 Android 环境", () => api.installLocal(software))
+                      }
+                    >
+                      使用已下载的镜像…
+                    </Button>
+                    <Button
+                      icon={state.initialized ? Check : Download}
+                      kind="primary"
+                      disabled={
+                        !report ||
+                        installBlocked ||
+                        state.initialized ||
+                        Boolean(busy)
+                      }
+                      onClick={() =>
+                        job("安装 Android 环境", () => api.install(software))
+                      }
+                    >
+                      {state.initialized ? "环境已安装" : "安装 Android 环境"}
+                    </Button>
+                  </div>
                 </div>
+                {release?.downloads?.length > 0 && !state.initialized && (
+                  <div className="download-list">
+                    <p>
+                      “安装 Android 环境”会从下面的地址下载镜像。下载很慢时，可以先用浏览器或下载工具把这两个文件下载到同一个文件夹，
+                      再点“使用已下载的镜像”；两种方式都会校验 SHA-256。
+                    </p>
+                    {release.downloads.map((item) => (
+                      <div key={item.file} className="download-row">
+                        <strong>{item.file}</strong>
+                        <span>{formatBytes(item.size)}</span>
+                        <code>{item.url}</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {progress && (
                   <progress
                     className="install-progress"
@@ -1245,8 +1282,8 @@ function Desktop() {
                 )}
               </section>
               <div className="subtle-note">
-                <CircleHelp size={15} /> 当前安装适配支持
-                Debian。此配套镜像尚未包含 10 月的 Seamless 窗口改动。
+                <CircleHelp size={15} /> 当前安装适配支持 Debian 和 AOSC
+                OS，需要 4 KiB 页面的内核。
               </div>
             </>
           )}

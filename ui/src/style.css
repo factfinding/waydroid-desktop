@@ -1163,6 +1163,38 @@ h2 {
   align-items: center;
   gap: 6px;
 }
+.install-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.download-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 14px;
+}
+.download-list p {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.download-row {
+  display: grid;
+  grid-template-columns: 130px 80px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 11px;
+}
+.download-row span {
+  color: var(--muted);
+}
+.download-row code {
+  font-size: 10px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .install-bottom p svg {
   flex-shrink: 0;
 }

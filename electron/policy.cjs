@@ -147,6 +147,14 @@ function validate(method, params) {
     throw new Error("无效的 Android 包名");
   if (method === "berberis") validateBerberis(params);
   if (method === "app-setting") validateAppSetting(params);
+  // The renderer chooses software rendering and whether to use downloaded
+  // images; the folder itself comes from the main process's dialog.
+  if (
+    method === "install" &&
+    (Object.keys(params).some((key) => !["software", "local"].includes(key)) ||
+      Object.values(params).some((value) => typeof value !== "boolean"))
+  )
+    throw new Error("无效的安装参数");
   if (method === "berberis-status" && Object.keys(params).length)
     throw new Error("无效操作");
 }

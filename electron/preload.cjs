@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld(
       ipcRenderer.invoke("desktop:call", "install", {
         software: Boolean(software),
       }),
+    // The main process asks for the folder of the downloaded images.
+    installLocal: (software) =>
+      ipcRenderer.invoke("desktop:call", "install", {
+        software: Boolean(software),
+        local: true,
+      }),
     launch: (packageName) =>
       ipcRenderer.invoke("desktop:call", "launch", { package: packageName }),
     remove: (packageName) =>

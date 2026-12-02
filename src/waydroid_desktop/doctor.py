@@ -129,7 +129,8 @@ def assess(facts):
     kernel_hint = ("请在启动菜单选择 AOSC 的 4k 内核（如 *-aosc-main-4k）" if adapter and adapter.id == "aosc"
                    else "请自行切换兼容内核")
     add("pages", "内核页面大小", "ok" if facts["pages"] == 4096 else "blocked",
-        f'{facts["pages"]} 字节；' + ("满足 4 KiB 要求" if facts["pages"] == 4096 else "Android 镜像要求 4 KiB，" + kernel_hint))
+        f'{facts["pages"]} 字节；' + ("满足 4 KiB 要求" if facts["pages"] == 4096 else
+                                    "多数 ARM64 应用和预编译翻译需要 4 KiB 页面，" + kernel_hint))
     syscalls = facts.get("syscalls", {})
     missing_calls = [f"{name}：{os.strerror(error)}" for name, error in syscalls.items() if error]
     legacy_module = facts["config"].get("CONFIG_LOONGARCH_OW_SYSCALL") == "m"

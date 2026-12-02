@@ -147,3 +147,14 @@ test("translation-cache requests use a fixed vocabulary", () => {
   assert.doesNotThrow(() => validate("berberis-status", {}));
   assert.throws(() => validate("berberis-status", { command: "id" }));
 });
+test("the renderer never names the folder of downloaded images", () => {
+  for (const params of [{}, { software: true }, { software: false, local: true }])
+    assert.doesNotThrow(() => validate("install", params));
+  for (const params of [
+    { images: "/home/user/Downloads" },
+    { software: true, local: "true" },
+    { local: 1 },
+    { software: false, path: "/tmp" },
+  ])
+    assert.throws(() => validate("install", params), /无效的安装参数/);
+});

@@ -125,6 +125,19 @@ else {
         if (working) throw new Error("请等待当前任务完成");
         if (mutation) working = true;
         try {
+          if (method === "install") {
+            const software = Boolean(params.software);
+            if (!params.local) return await backend.request("install", { software });
+            const selection = await dialog.showOpenDialog(window, {
+              title: "选择已下载镜像所在的文件夹（含 system.img.zst 和 vendor.img.zst）",
+              properties: ["openDirectory"],
+            });
+            if (selection.canceled) return { canceled: true };
+            return await backend.request("install", {
+              software,
+              images: selection.filePaths[0],
+            });
+          }
           if (method === "install-apk") {
             const selection = await dialog.showOpenDialog(window, {
               title: "安装 Android 应用",

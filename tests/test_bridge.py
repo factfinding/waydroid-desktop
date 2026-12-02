@@ -111,6 +111,25 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.helper("arbitrary-operation")
 
+    def test_downloaded_images_go_to_the_helper_as_a_folder(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.subprocess, "Popen") as popen:
+            popen.return_value.__enter__.return_value.stdout = []
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            self.service.helper("install", True, folder)
+            self.assertEqual(popen.call_args[0][0],
+                             ["pkexec", bridge.HELPER, "install", "--software", "--images", folder])
+            for images in ("relative/dir", folder + "/missing", 7, ""):
+                with self.subTest(images=images), self.assertRaises(ValueError):
+                    self.service.helper("install", False, images)
+            with self.assertRaises(ValueError):
+                self.service.helper("start-service", False, folder)
+
+    def test_snapshot_names_the_paired_release(self):
+        summary = bridge.release_summary()
+        self.assertTrue(summary["release"].startswith("v"))
+        self.assertEqual([item["file"] for item in summary["downloads"]], ["system.img.zst", "vendor.img.zst"])
+        self.assertTrue(all(item["url"].startswith("https://") for item in summary["downloads"]))
+
     def test_binder_error_with_zero_exit_is_reported(self):
         with patch.object(bridge.runtime, "user_command", return_value="[10:36:17] Failed with code: -3"):
             with self.assertRaisesRegex(RuntimeError, "操作未完成"):
