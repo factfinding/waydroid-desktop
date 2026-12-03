@@ -118,8 +118,13 @@ class Window(Adw.ApplicationWindow):
         self.check_rows = []
         box.append(self.check_group)
         release = Adw.PreferencesGroup(title="安装内容")
-        release.add(Adw.ActionRow(title="LineageOS 23.2 / Android 16", subtitle="v0.2.3 · 2026-09-19 · 含 Google 服务与 Play 商店"))
-        release.add(Adw.ActionRow(title="适配版 Waydroid + 系统依赖", subtitle="LXC / seccomp、网络组件、Mesa 与 Weston；压缩镜像约 1.09 GiB"))
+        from .bridge import release_summary
+        paired = release_summary() or {}
+        download = sum(item.get("size") or 0 for item in paired.get("downloads", []))
+        release.add(Adw.ActionRow(title="LineageOS 23.2 / Android 16",
+                                  subtitle=f"{paired.get('release', '')} · {paired.get('description', '')}"))
+        release.add(Adw.ActionRow(title="适配版 Waydroid + 系统依赖",
+                                  subtitle=f"LXC / seccomp、网络组件、Mesa 与 Weston；压缩镜像约 {download / 1024**3:.2f} GiB"))
         row = Adw.ActionRow(title="软件渲染", subtitle="适用于没有 3D 加速的测试虚拟机；运行速度较慢。仅首次安装生效。")
         self.software = Gtk.Switch(valign=Gtk.Align.CENTER)
         row.add_suffix(self.software)

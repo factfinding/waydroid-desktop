@@ -195,13 +195,12 @@ Android 画面不经过本应用，也不开放任何端口。关闭主应用不
 
 ## 版本与来源
 
-镜像固定为 [v0.2.3-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.2.3-lineage-23.2)，
-Android 16 / LineageOS 23.2，2026-09-19 版本，包含 Google 服务；不包含之后的本地开发改动。
-**独立应用窗口要求 2026-10-10 的配套 Android 16 Seamless 修复**；软件渲染还需
-2026-10-18 的 SHM 像素格式、viewport 裁剪边界及默认 gralloc 缓冲区元数据修复，
-避免 RGB565、任务过渡图层和尺寸错配导致 HWC 退出。按应用的窗口大小需要 2026-12-01
-的 lineage-sdk WayDroidService。这些在测试机单独部署并保留回滚备份，桌面 deb 和公开旧镜像
-尚未捆绑这些 Android 组件，因此不能把安装旧公开镜像视为这些功能已就绪。
+镜像固定为 [v0.3.0-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2)，
+Android 16 / LineageOS 23.2，2026-12-03 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
+独立应用窗口所需的 Seamless 修复（2026-10-10）、软件渲染所需的 SHM 像素格式、viewport 裁剪边界
+与默认 gralloc 缓冲区元数据修复（2026-10-18）、按应用窗口大小所需的 lineage-sdk WayDroidService
+（2026-12-01），以及 Berberis 翻译器的生产默认设置。旧版 v0.2.3 镜像不含这些组件，
+本软件不再把它作为配套镜像。
 清单固定压缩/原始镜像哈希；信任来源是管理员安装的本软件包，SHA-256 本身不是发布者签名。
 镜像原先验证环境为 AOSC；本项目的 Debian 测试记录另行记录，不扩大解释为所有环境兼容。
 
@@ -212,4 +211,4 @@ Waydroid 宿主源码来自 [factfinding/waydroid](https://github.com/factfindin
 Google 应用适用其各自条款。该应用不是 Waydroid 官方发行版。
 
 后续适配应按发行版新增依赖/包管理器策略，复用能力检测和界面；
-尚需完成 Arch/AOSC 包、签名更新渠道、镜像升级回滚、配套 Seamless 镜像发布及更多 GPU 测试。
+尚需完成 Arch 包、签名更新渠道、镜像升级回滚及更多 GPU 测试。

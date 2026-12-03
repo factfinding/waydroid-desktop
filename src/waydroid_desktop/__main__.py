@@ -77,7 +77,8 @@ def main():
         result = runtime.status()
     else:
         adapter = distributions.for_system(doctor.os_release())
-        result = dict(release="v0.2.3-lineage-23.2",
+        from .bridge import release_summary
+        result = dict(release=(release_summary() or {}).get("release"),
                       distribution=adapter.id if adapter else None,
                       packages=(adapter or distributions.ADAPTERS["debian"]).packages,
                       steps=["检查内核", "安装依赖和适配版 Waydroid", "下载并校验配套镜像",
