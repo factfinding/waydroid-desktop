@@ -2,21 +2,21 @@
   "schema": 1,
   "arch": "loongarch64",
   "release": "v0.3.0-lineage-23.2",
-  "description": "LineageOS 23.2 / Android 16 · 2026-12-03 · 含 Google 服务",
+  "description": "LineageOS 23.2 / Android 16 · 2026-12-04 · 含 Google 服务",
   "source": "https://github.com/factfinding/lineage-waydroid-loongarch64/tree/v0.3.0",
   "page": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2",
   "images": {
     "system": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/system.img.zst",
-      "size": 993405067,
-      "sha256": "5a087f25a9f4966ab8c0d31cc29f636260356eda9e33c1d5580867376a1a614e",
-      "image_sha256": "85543c946cbbbb62d612eba383823eb8b697b4eaa93adb144acc49464a418c31"
+      "size": 993405132,
+      "sha256": "8f07f97db60cf743fab3145bba96b4a21875e7bde0532bf5538108c6b52fbc4e",
+      "image_sha256": "3dd3848460efdea7cacfb6ee8e335d025245849410195f272caee169fda720dc"
     },
     "vendor": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/vendor.img.zst",
-      "size": 64430136,
-      "sha256": "be4dfa3def7a5342b24bba974638c9b3357e49e4f33b524de32c4aa419a4593c",
-      "image_sha256": "215c30a1fef00ad2fa79f4daa17fa9781e7252f28a05491c524902925a534104"
+      "size": 64365194,
+      "sha256": "8fe7ccb1cddb52fe44b4fa7e3c8b755ce8b790aa72abdb2d8eee24fe86a753d2",
+      "image_sha256": "c4730bf37f17d59508159d38760ea6d8873c20c958882159886349899213c270"
     }
   }
 }
