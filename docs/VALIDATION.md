@@ -4,6 +4,43 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
+## 0.9.2 X11 兼容窗口、暂停与开机向导（2026-12-04）
+
+在干净的 `aosc-desktop-test`（AOSC OS、KVM、Plasma X11 会话、软件渲染）里安装
+v0.3.0 镜像和本版本：
+
+- Waydroid 只支持 Wayland。X11 下本应用启动一个嵌套 Weston（`--backend=x11
+  --renderer=pixman`，1280×800），Android 显示在这个兼容窗口里，应用不能作为独立
+  桌面窗口打开；诊断页说明这一点，并建议改用 Wayland 会话。
+- Weston 16 的桌面外壳在自身空闲休眠（默认 300 秒）后，第一次点击会崩溃
+  （`weston_surface_is_desktop_surface`），Android 会话随之失去显示。现在以
+  `--idle-time=0` 启动：空闲 408 秒后点击，Weston 仍在运行。
+- Weston 退出后，旧会话仍绑定在已失效的 socket 上（Waydroid 在会话启动时把 socket
+  文件绑定挂载进容器）。现在“打开 Android 桌面”或打开应用时会启动新的 Weston，并先
+  停止旧会话：模拟 SIGSEGV 后，从新会话启动到显示开机向导用时 159 秒，输入正常。
+- 冻结只发生在 Android 窗口全部关闭、并且无操作超过 Android 息屏时间（新安装为 60
+  秒）之后（`PowerManagerService` 中的 `persist.waydroid.suspend` 与
+  `waydroid.open_windows == 0`）；全屏窗口打开时空闲 100 秒仍在运行。暂停期间，应用
+  中心保留暂停前的应用列表，点击应用即可恢复（`waydroid app launch` 会先解冻）。之前
+  应用中心的“打开 Android 桌面”调用的是后台启动，对已暂停的会话没有效果。
+- 暂停后打开的应用一直没有窗口，原因在镜像：开机向导完成后再次开机，Android 显示滑动
+  锁屏。锁屏显示期间所有 activity 都处于休眠，宿主打开的应用刚启动就被暂停（原因
+  `sleep`），没有窗口，Android 随即再次暂停。v0.3.0 镜像改为默认关闭滑动锁屏
+  （device/waydroid 的 `config_disableLockscreenByDefault`，已有数据同样生效；PIN、
+  图案和密码照常锁屏）。换上新镜像（system `6b36aed4`）后，锁屏设置保持默认，开机
+  218 秒后没有锁屏；没有窗口的 Android 在开机后两分钟内暂停，此时在应用中心点“文件”，
+  10 秒内出现窗口，之后 90 秒一直运行。镜像同时把没有电池的宿主报告为交流供电、满电（AC powered、
+  level 100），开机向导不再提示电量低。
+- 开机向导完成前，Android 不打开任何应用（“Device is not provisioned”）。现在读取
+  `persist.sys.device_provisioned`：未完成时，工作台和应用中心提示先在 Android 桌面
+  中完成向导，打开应用会直接给出这个原因。
+- 主按钮悬停时文字是白色、背景是浅色，看起来像空白按钮。
+- 测试边界：控制中心若作为 systemd 用户服务运行，退出时 systemd 会结束整个服务
+  cgroup，其中的 Weston 和 Android 会话一起停止；从菜单启动（用户 scope）不受影响。
+  测试中从 root 的 SSH 会话用 `su -` 启动控制中心时，polkit 不把它算作活动会话，
+  读取翻译状态被拒（“授权已取消或被拒绝”）；用 `systemd-run --user --scope` 启动
+  则正常，应用卡片显示 AOT 状态。
+
 ## 0.9 删除内嵌页签，按应用的窗口大小（2026-12-01）
 
 - 删除 0.3 起的内嵌 Android 页签工作区：私有 Sway、WayVNC 采集、Electron 视频
