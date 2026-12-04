@@ -85,6 +85,22 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(result["runtime"], "fix")
         self.assertEqual(result["graphics"], "fix")
 
+    def graphics_detail(self, **facts):
+        values = compatible()
+        values.update(facts)
+        return next(c["detail"] for c in doctor.assess(values) if c["id"] == "graphics")
+
+    def test_x11_session_explains_the_compatibility_window(self):
+        detail = self.graphics_detail(x11=True)
+        self.assertIn("X11", detail)
+        self.assertIn("兼容窗口", detail)
+        self.assertNotIn("plasma-workspace-wayland-session", detail)
+        aosc = self.graphics_detail(x11=True, distro={"ID": "aosc", "PRETTY_NAME": "AOSC OS"})
+        self.assertIn("plasma-workspace-wayland-session", aosc)
+
+    def test_wayland_session_wins_over_xwayland(self):
+        self.assertNotIn("X11", self.graphics_detail(wayland=True, x11=True))
+
     def test_missing_seccomp_filter_blocks(self):
         facts = compatible()
         del facts["config"]["CONFIG_SECCOMP_FILTER"]
@@ -158,7 +174,7 @@ class RuntimeTests(unittest.TestCase):
     def boot_patches(self, session, statuses, process):
         return (patch.object(runtime.os, "geteuid", return_value=1000),
                 patch.object(runtime, "collect", return_value={"checks": []}),
-                patch.object(session, "ensure_display"),
+                patch.object(session, "ensure_display", return_value=False),
                 patch.object(runtime, "status", side_effect=statuses),
                 patch.object(session, "spawn", return_value=process))
 
@@ -209,6 +225,68 @@ class RuntimeTests(unittest.TestCase):
                 session.open_app("--help;touch /tmp/bad")
             spawn.assert_not_called()
             run.assert_not_called()
+
+    def nested_display(self, alive):
+        """Runs ensure_display on X11 with the nested socket answering
+        `alive` (a list, one value per connection attempt)."""
+        session = runtime.Session()
+        weston = Mock()
+        weston.poll.return_value = None
+        environ = {"DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/user/1000"}
+        with patch.dict(runtime.os.environ, environ, clear=True), \
+                patch.object(runtime, "wayland_available", return_value=False), \
+                patch.object(runtime, "wayland_socket_alive", side_effect=alive), \
+                patch.object(runtime.time, "sleep"), \
+                patch.object(session, "spawn", return_value=weston) as spawn:
+            started = session.ensure_display()
+        return session, started, spawn
+
+    def test_live_nested_weston_is_reused(self):
+        session, started, spawn = self.nested_display([True])
+        self.assertFalse(started)
+        spawn.assert_not_called()
+        self.assertEqual(session.env["WAYLAND_DISPLAY"], runtime.NESTED_DISPLAY)
+
+    def test_dead_nested_weston_is_replaced_by_one_that_never_sleeps(self):
+        # The socket file of a crashed Weston remains but refuses connections.
+        session, started, spawn = self.nested_display([False, False, True])
+        self.assertTrue(started)
+        args = spawn.call_args.args[0]
+        self.assertEqual(args[0], "weston")
+        self.assertIn("--idle-time=0", args)
+        self.assertIn(f"--socket={runtime.NESTED_DISPLAY}", args)
+        self.assertEqual(session.env["WAYLAND_DISPLAY"], runtime.NESTED_DISPLAY)
+
+    LOST = {"session": "RUNNING", "container": "FROZEN", "display": runtime.NESTED_DISPLAY}
+
+    def run_new_display(self, statuses, action):
+        session = runtime.Session()
+        process = Mock()
+        process.poll.return_value = None
+        patches = self.boot_patches(session, statuses, process)
+        with patches[0], patches[1], patch.object(session, "ensure_display", return_value=True), \
+                patches[3], patches[4] as spawn, patch.object(runtime.time, "sleep"), \
+                patch.object(runtime, "user_command") as command:
+            action(session)
+        return spawn, command
+
+    def test_session_on_a_lost_nested_display_is_restarted(self):
+        spawn, command = self.run_new_display([self.LOST, self.STOPPED, self.STOPPED, self.RUNNING],
+                                              lambda s: s.start(show_desktop=True))
+        command.assert_called_once_with(["session", "stop"])
+        spawn.assert_called_once_with(["waydroid", "show-full-ui"])
+
+    def test_open_app_after_a_lost_nested_display_boots_with_the_app(self):
+        spawn, command = self.run_new_display([self.LOST, self.STOPPED, self.STOPPED, self.RUNNING],
+                                              lambda s: s.open_app("com.a.b"))
+        command.assert_called_once_with(["session", "stop"])
+        spawn.assert_called_once_with(["waydroid", "app", "launch", "com.a.b"])
+
+    def test_session_on_another_display_is_kept(self):
+        other = dict(self.RUNNING, display="wayland-0")
+        spawn, command = self.run_new_display([other, other], lambda s: s.start())
+        command.assert_not_called()
+        spawn.assert_not_called()
 
 
 class InstallerTests(unittest.TestCase):

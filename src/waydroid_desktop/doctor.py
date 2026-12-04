@@ -72,12 +72,9 @@ def binder_probe():
     return result
 
 
-def wayland_available():
-    display = os.environ.get("WAYLAND_DISPLAY", "")
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
-    if not display or not runtime:
-        return False
-    path = Path(display) if display.startswith("/") else Path(runtime) / display
+def wayland_socket_alive(path):
+    """Whether a compositor accepts connections on the Wayland socket `path`.
+    A compositor that died leaves its socket file behind."""
     try:
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(1)
@@ -85,6 +82,14 @@ def wayland_available():
         return True
     except OSError:
         return False
+
+
+def wayland_available():
+    display = os.environ.get("WAYLAND_DISPLAY", "")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not display or not runtime:
+        return False
+    return wayland_socket_alive(Path(display) if display.startswith("/") else Path(runtime) / display)
 
 
 def android_syscalls():
@@ -161,8 +166,16 @@ def assess(facts):
     add("systemd", "系统服务", "ok" if facts["systemd"] else "blocked", "systemd 正在运行" if facts["systemd"] else "需要正在运行的 systemd")
     add("storage", "可用磁盘空间", "ok" if facts["free"] >= 8 * 1024**3 else "blocked",
         f'{facts["free"] / 1024**3:.1f} GiB 可用；首次安装至少需要 8 GiB')
-    add("graphics", "图形会话", "ok" if facts["wayland"] else "fix",
-        "当前 Wayland 显示可连接" if facts["wayland"] else "安装 Weston；X11 桌面启动时自动创建嵌套 Wayland 会话")
+    if facts["wayland"]:
+        graphics = "当前 Wayland 显示可连接；应用作为桌面窗口打开"
+    elif facts.get("x11"):
+        session_hint = ("AOSC 可安装 plasma-workspace-wayland-session，注销后在登录界面选择 Plasma (Wayland)"
+                        if adapter and adapter.id == "aosc" else "注销后在登录界面选择 Wayland 会话")
+        graphics = ("当前为 X11 会话：Android 显示在一个 1280×800 的兼容窗口中（嵌套 Weston，软件合成），"
+                    "应用不能作为独立的桌面窗口打开。建议改用 Wayland 会话：" + session_hint)
+    else:
+        graphics = "未检测到图形会话；请从 Wayland 或 X11 桌面打开本程序"
+    add("graphics", "图形会话", "ok" if facts["wayland"] else "fix", graphics)
     # An unpatched distribution Waydroid exists (AOSC's repository package), so
     # finding the command is not enough: it must know the loongarch64 host.
     loongarch = facts.get("waydroid_loongarch", True)
@@ -189,6 +202,7 @@ def collect():
                  syscalls=android_syscalls(),
                  config=kernel_config(), binder=binder_probe(), systemd=Path("/run/systemd/system").exists(),
                  free=shutil.disk_usage("/var").free, wayland=wayland_available(),
+                 x11=bool(os.environ.get("DISPLAY")),
                  waydroid=bool(shutil.which("waydroid")),
                  waydroid_loongarch=waydroid_supports_loongarch())
     return dict(kernel=platform.release(), distro=distro, checks=assess(facts),

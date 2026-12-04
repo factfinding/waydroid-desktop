@@ -9,7 +9,10 @@ import shutil
 import subprocess
 import time
 
-from .doctor import command, wayland_available, collect, runtime_blockers
+from .doctor import command, wayland_available, wayland_socket_alive, collect, runtime_blockers
+
+# The nested Weston's socket in XDG_RUNTIME_DIR on an X11 desktop.
+NESTED_DISPLAY = "waydroid-desktop-0"
 
 
 def parse_status(text):
@@ -104,24 +107,52 @@ class Session:
                                     stdin=subprocess.DEVNULL, start_new_session=True)
 
     def ensure_display(self):
+        """Gives the session a Wayland display: the desktop's own or, on X11,
+        a nested Weston on NESTED_DISPLAY. Returns whether it started that
+        Weston now."""
         if wayland_available():
-            return
+            return False
         if not os.environ.get("DISPLAY") or not os.environ.get("XDG_RUNTIME_DIR"):
             raise RuntimeError("请从 Wayland 或 X11 桌面启动；当前没有可用的图形会话")
-        socket = Path(os.environ["XDG_RUNTIME_DIR"]) / "waydroid-desktop-0"
-        if not socket.exists():
-            self.weston = self.spawn(["weston", "--backend=x11", "--renderer=pixman",
-                                      "--socket=waydroid-desktop-0", "--width=1280", "--height=800"])
-            for _ in range(100):
-                if socket.exists():
-                    break
-                if self.weston.poll() is not None:
-                    raise RuntimeError(f"嵌套 Weston 启动失败，日志：{self.log_dir / 'session.log'}")
-                time.sleep(0.1)
-            else:
-                self.weston.terminate()
-                raise RuntimeError("等待 Weston 显示超时")
+        socket = Path(os.environ["XDG_RUNTIME_DIR"]) / NESTED_DISPLAY
         self.env["WAYLAND_DISPLAY"] = socket.name
+        # Connect, not just look for the file: a Weston that died leaves its
+        # socket behind (a new one removes it, holding the socket's lock file).
+        if wayland_socket_alive(socket):
+            return False
+        # --idle-time=0: the host desktop blanks the screen. Weston 16's
+        # desktop shell crashes on the first click after its own idle sleep,
+        # and the Android session loses its display with it.
+        self.weston = self.spawn(["weston", "--backend=x11", "--renderer=pixman", "--idle-time=0",
+                                  f"--socket={NESTED_DISPLAY}", "--width=1280", "--height=800"])
+        for _ in range(100):
+            if wayland_socket_alive(socket):
+                return True
+            if self.weston.poll() is not None:
+                raise RuntimeError(f"嵌套 Weston 启动失败，日志：{self.log_dir / 'session.log'}")
+            time.sleep(0.1)
+        self.weston.terminate()
+        raise RuntimeError("等待 Weston 显示超时")
+
+    def leave_lost_display(self):
+        """Stops a session that still runs on the nested display after its
+        Weston died and a new one was started: Waydroid bind-mounts the
+        socket file into the container when the session starts, so that
+        session can never reach the new Weston."""
+        current = status()
+        if current["session"] != "RUNNING" or current.get("display") != NESTED_DISPLAY:
+            return
+        user_command(["session", "stop"])
+        if self.child is not None:
+            try:
+                self.child.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("旧的 Android 会话停止超时，请查看会话日志") from None
+        for _ in range(30):
+            if status()["session"] != "RUNNING":
+                return
+            time.sleep(1)
+        raise RuntimeError("旧的 Android 会话仍在运行，请稍后重试")
 
     def check(self):
         if os.geteuid() == 0:
@@ -131,7 +162,8 @@ class Session:
         failures += [item for item in report["checks"] if item["id"] == "syscalls" and item["state"] == "fix"]
         if failures:
             raise RuntimeError("无法启动：" + "；".join(item["detail"] for item in failures))
-        self.ensure_display()
+        if self.ensure_display():
+            self.leave_lost_display()
 
     def boot(self, command):
         """Starts the Android session as `command`, a Waydroid command that
