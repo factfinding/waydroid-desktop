@@ -41,6 +41,20 @@ def bridge_address(text):
         return "UNKNOWN"
 
 
+_provisioned = False
+
+
+def provisioned():
+    """Whether Android's setup wizard has finished. ActivityManager sets the
+    property once Settings.Global.DEVICE_PROVISIONED is set; until then
+    Android opens no application. It stays set, so only a yes is cached."""
+    global _provisioned
+    if not _provisioned:
+        code, value = command(["waydroid", "prop", "get", "persist.sys.device_provisioned"])
+        _provisioned = code == 0 and value.strip() == "1"
+    return _provisioned
+
+
 def status():
     if not shutil.which("waydroid"):
         return dict(session="NOT_INSTALLED", container="UNKNOWN", ip="—", boot=False)
@@ -52,6 +66,8 @@ def status():
     if result["container"] == "RUNNING":
         code, value = command(["waydroid", "prop", "get", "sys.boot_completed"])
         result["boot"] = code == 0 and value.strip() == "1"
+    if result["boot"]:
+        result["provisioned"] = provisioned()
     if result["container"] in ("RUNNING", "FROZEN") and result["ip"] == "UNKNOWN":
         code, neighbors = command(["ip", "-j", "neigh", "show", "dev", "waydroid0"])
         if code == 0:

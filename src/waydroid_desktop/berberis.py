@@ -381,7 +381,7 @@ def privileged_main(argv):
             print(json.dumps(apply_fz(words, state), ensure_ascii=False), flush=True)
             return 0
         if state == "FROZEN":
-            raise RuntimeError("Android 已暂停（屏幕关闭时容器会被冻结），请先打开 Android 桌面")
+            raise RuntimeError("Android 已暂停（没有打开的 Android 窗口时会自动暂停），请先打开 Android 桌面")
         if state != "RUNNING":
             raise RuntimeError("Android 未运行，请先启动 Android")
         result = subprocess.run([*LXC, *words], text=True, stdout=subprocess.PIPE,

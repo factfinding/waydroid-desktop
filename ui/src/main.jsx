@@ -190,6 +190,13 @@ function Desktop() {
   const report = snapshot?.report;
   const release = snapshot?.release;
   const boot = state.boot === true;
+  // Waydroid freezes Android when no Android window is open and its screen
+  // timeout passes. Opening an application or the Android desktop resumes it,
+  // so the applications listed before the pause stay listed.
+  const paused = state.container === "FROZEN";
+  // The setup wizard runs in the Android desktop. Until it finishes, Android
+  // opens no application.
+  const unprovisioned = boot && state.provisioned === false;
   const blockers = snapshot?.runtime_blockers || [];
   const canStart = Boolean(state.initialized && blockers.length === 0 && !busy);
   const checks = report?.checks || [];
@@ -253,10 +260,11 @@ function Desktop() {
 
   useEffect(() => {
     if (!boot) {
-      setAppsLoaded(false);
-      setApps([]);
       setSaved(null);
       setDraft(null);
+      if (paused) return;
+      setAppsLoaded(false);
+      setApps([]);
       return;
     }
     let active = true;
@@ -274,7 +282,7 @@ function Desktop() {
     return () => {
       active = false;
     };
-  }, [boot]);
+  }, [boot, paused]);
 
   useEffect(() => {
     if (page !== "settings" || !boot) return;
@@ -421,10 +429,15 @@ function Desktop() {
   }
   const openSettings = () =>
     launch({ package: "com.android.settings", name: "Android 系统设置" });
-  const runtimeDescription = boot
+  const wizardHint = "请先在 Android 桌面中完成开机向导，完成前 Android 不会打开应用。";
+  const pausedHint =
+    "没有打开的 Android 窗口时，Android 会自动暂停。打开一个应用或 Android 桌面即可恢复。";
+  const runtimeDescription = unprovisioned
+    ? wizardHint
+    : boot
     ? "应用和设置已经准备就绪。"
-    : state.container === "FROZEN"
-      ? "打开一个应用或 Android 桌面以恢复会话。"
+    : paused
+      ? pausedHint
       : state.session === "RUNNING"
         ? "系统正在启动，应用列表将自动载入。"
         : state.initialized
@@ -703,7 +716,7 @@ function Desktop() {
                     <AppTile
                       key={app.package}
                       app={app}
-                      disabled={Boolean(busy) || !boot}
+                      disabled={Boolean(busy) || !(boot || paused)}
                       onLaunch={launch}
                     />
                   ))}
@@ -826,21 +839,50 @@ function Desktop() {
                   <TriangleAlert size={17} /> 读取应用的翻译和设置失败：{translationError}
                 </div>
               )}
-              {!boot ? (
+              {unprovisioned && (
+                <div className="inline-notice warning">
+                  <TriangleAlert size={17} /> {wizardHint}
+                  <Button
+                    icon={Monitor}
+                    className="notice-action"
+                    disabled={!canStart}
+                    onClick={showDesktop}
+                  >
+                    打开 Android 桌面
+                  </Button>
+                </div>
+              )}
+              {paused && appsLoaded && (
+                <div className="inline-notice">
+                  <CirclePause size={17} /> {pausedHint}
+                </div>
+              )}
+              {!(boot || (paused && appsLoaded)) ? (
                 <div className="panel">
                   <Empty
                     icon={Power}
-                    title="先启动 Android"
+                    title={paused ? "Android 已暂停" : "先启动 Android"}
                     detail={runtimeDescription}
                   >
-                    <Button
-                      kind="primary"
-                      icon={Play}
-                      disabled={!canStart}
-                      onClick={start}
-                    >
-                      打开 Android 桌面
-                    </Button>
+                    {state.session === "RUNNING" ? (
+                      <Button
+                        kind="primary"
+                        icon={Monitor}
+                        disabled={!canStart}
+                        onClick={showDesktop}
+                      >
+                        打开 Android 桌面
+                      </Button>
+                    ) : (
+                      <Button
+                        kind="primary"
+                        icon={Play}
+                        disabled={!canStart}
+                        onClick={start}
+                      >
+                        启动 Android
+                      </Button>
+                    )}
                   </Empty>
                 </div>
               ) : !appsLoaded ? (
@@ -859,8 +901,8 @@ function Desktop() {
                       app={app}
                       disabled={Boolean(busy)}
                       onLaunch={launch}
-                      onRemove={remove}
-                      onSettings={setSelectedApp}
+                      onRemove={boot ? remove : undefined}
+                      onSettings={boot ? setSelectedApp : undefined}
                       tags={tagsFor(app.package)}
                     />
                   ))}

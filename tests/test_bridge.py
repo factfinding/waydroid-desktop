@@ -74,6 +74,28 @@ class BridgeTests(unittest.TestCase):
                 self.service.dispatch("save-settings", {})
             apply.assert_not_called()
 
+    PAUSED = {"session": "RUNNING", "boot": None, "container": "FROZEN"}
+
+    def test_paused_android_opens_an_application(self):
+        # Waydroid freezes Android when no Android window is open; its app
+        # launch unfreezes the container first.
+        with patch.object(bridge.runtime, "status", return_value=self.PAUSED), patch.object(self.service.session, "open_app") as open_app:
+            self.service.dispatch("launch", {"package": "com.android.settings"})
+            open_app.assert_called_once_with("com.android.settings")
+
+    def test_paused_android_does_not_remove_applications(self):
+        with patch.object(bridge.runtime, "status", return_value=self.PAUSED), patch.object(bridge.runtime, "user_command") as command:
+            with self.assertRaisesRegex(RuntimeError, "等待启动完成"):
+                self.service.dispatch("remove", {"package": "com.example.app"})
+            command.assert_not_called()
+
+    def test_unfinished_setup_wizard_is_named_instead_of_a_silent_launch(self):
+        state = {"session": "RUNNING", "boot": True, "container": "RUNNING", "provisioned": False}
+        with patch.object(bridge.runtime, "status", return_value=state), patch.object(self.service.session, "open_app") as open_app:
+            with self.assertRaisesRegex(RuntimeError, "开机向导"):
+                self.service.dispatch("launch", {"package": "com.android.settings"})
+            open_app.assert_not_called()
+
     def test_package_names_cannot_inject_arguments(self):
         with patch.object(self.service, "require_boot"), patch.object(self.service.session, "launch") as launch:
             for value in ("--help", "com.example; id", "../secret", "a\nb.c", 123):

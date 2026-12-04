@@ -78,10 +78,13 @@ class Service:
                 "release": release_summary(),
                 "runtime_blockers": doctor.runtime_blockers(self.report)}
 
-    def require_boot(self):
+    def require_boot(self, paused=False):
+        """Returns the status once Android has booted; with paused, also
+        while Waydroid has frozen it (opening an application resumes it)."""
         state = runtime.status()
-        if not state.get("boot"):
+        if not state.get("boot") and not (paused and state.get("container") == "FROZEN"):
             raise RuntimeError("请先打开 Android 桌面，等待启动完成后重试")
+        return state
 
     def app_command(self, args, timeout):
         output = runtime.user_command(args, timeout=timeout)
@@ -197,11 +200,13 @@ class Service:
             # dialog (never a renderer-supplied path).
             self.helper("install", software, params.get("images"))
         elif method in ("launch", "remove"):
-            self.require_boot()
+            state = self.require_boot(paused=method == "launch")
             package = params.get("package", "")
             if not isinstance(package, str) or not PACKAGE.fullmatch(package):
                 raise ValueError("无效的 Android 包名")
             if method == "launch":
+                if state.get("provisioned") is False:
+                    raise RuntimeError("请先在 Android 桌面中完成开机向导，完成前 Android 不会打开应用")
                 self.open_app(package)
                 return {"message": "已发送启动请求"}
             installed = {a["package"] for a in runtime.applications()}

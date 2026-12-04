@@ -373,7 +373,9 @@ class Window(Adw.ApplicationWindow):
             self.state_detail.set_text("请到“安装与环境”查看：" + "、".join(item["title"] for item in self.runtime_failures))
         self.runtime_row.set_subtitle("启动完成" if state["boot"] else "等待 Android 系统启动完成")
         if state["container"] == "FROZEN":
-            self.runtime_row.set_subtitle("解除桌面锁屏或打开 Android 后恢复运行")
+            self.runtime_row.set_subtitle("没有打开的 Android 窗口时会自动暂停；打开应用或 Android 桌面后恢复运行")
+        elif state.get("provisioned") is False:
+            self.runtime_row.set_subtitle("请先在 Android 桌面中完成开机向导，完成前 Android 不会打开应用")
         if "seamless" in state:
             self.set_seamless_state(state["seamless"])
         self.update_actions()

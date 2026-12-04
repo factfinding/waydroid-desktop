@@ -371,6 +371,8 @@ h1 {
   border-color: var(--green);
 }
 .button.primary:hover:not(:disabled) {
+  /* .button:hover's light background under white text left it blank. */
+  background: var(--green);
   filter: brightness(1.1);
 }
 .button.mint {
@@ -1054,6 +1056,9 @@ h2 {
   border-radius: 7px;
   font-size: 10px;
   margin-bottom: 18px;
+}
+.inline-notice .notice-action {
+  margin-left: auto;
 }
 .release-card {
   display: flex;

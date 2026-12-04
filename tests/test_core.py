@@ -7,7 +7,7 @@ import tempfile
 import shutil
 import subprocess
 import unittest
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, Mock, call, patch
 
 from waydroid_desktop import doctor, installer, runtime
 
@@ -154,6 +154,26 @@ class RuntimeTests(unittest.TestCase):
             result = runtime.status()
             self.assertIsNone(result["boot"])
             run.assert_called_once_with(["waydroid", "status"])
+
+    def booted_status(self, provisioned):
+        answers = {("waydroid", "status"): "Session: RUNNING\nContainer: RUNNING\nIP address: 192.168.240.2",
+                   ("waydroid", "prop", "get", "sys.boot_completed"): "1",
+                   ("waydroid", "prop", "get", "persist.sys.device_provisioned"): provisioned}
+        with patch.object(runtime.shutil, "which", return_value="/usr/bin/waydroid"), patch.object(Path, "exists", return_value=True), \
+                patch.object(runtime, "command", side_effect=lambda args: (0, answers[tuple(args)])) as run:
+            return runtime.status(), run
+
+    def test_booted_status_tells_whether_the_setup_wizard_finished(self):
+        with patch.object(runtime, "_provisioned", False):
+            self.assertIs(self.booted_status("")[0]["provisioned"], False)
+            self.assertIs(self.booted_status("1")[0]["provisioned"], True)
+
+    def test_finished_setup_wizard_is_not_asked_again(self):
+        with patch.object(runtime, "_provisioned", False):
+            self.booted_status("1")
+            result, run = self.booted_status("")
+            self.assertIs(result["provisioned"], True)
+            self.assertNotIn(call(["waydroid", "prop", "get", "persist.sys.device_provisioned"]), run.call_args_list)
 
     def test_stopped_session_has_unknown_container_not_running(self):
         self.assertEqual(runtime.parse_status("Session: STOPPED")["container"], "UNKNOWN")
