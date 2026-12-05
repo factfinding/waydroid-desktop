@@ -315,6 +315,30 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "操作未完成"):
                 self.service.app_command(["app", "remove", "com.example.app"], 120)
 
+    def test_preinstalled_app_refusal_is_named_without_waiting(self):
+        app = {"package": "org.lineageos.jelly"}
+        output = "[22:16:02] Failed to uninstall package: org.lineageos.jelly"
+        with patch.object(self.service, "require_boot"), patch.object(bridge.runtime, "user_command", return_value=output), patch.object(bridge.runtime, "applications", return_value=[app]) as applications, patch.object(bridge.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "预装的系统应用不能卸载"):
+                self.service.dispatch("remove", app)
+            applications.assert_called_once_with()
+            sleep.assert_not_called()
+
+    def test_binder_exception_on_remove_is_not_called_a_refusal(self):
+        # Images before the removeApp fix threw for every package.
+        output = "[22:16:02] Failed with code: -3\n[22:16:02] Failed to uninstall package: com.example.app"
+        with patch.object(self.service, "require_boot"), patch.object(bridge.runtime, "user_command", return_value=output), patch.object(bridge.runtime, "applications", return_value=[{"package": "com.example.app"}]):
+            with self.assertRaisesRegex(RuntimeError, "操作未完成") as caught:
+                self.service.dispatch("remove", {"package": "com.example.app"})
+            self.assertNotIn("预装", str(caught.exception))
+
+    def test_uninstall_waits_a_minute_for_large_applications(self):
+        app = {"package": "com.example.game"}
+        lists = [[app]] * 31 + [[]]
+        with patch.object(self.service, "require_boot"), patch.object(self.service, "snapshot", return_value={}), patch.object(bridge.runtime, "user_command", return_value=""), patch.object(bridge.runtime, "applications", side_effect=lists), patch.object(bridge.time, "sleep") as sleep:
+            self.service.dispatch("remove", app)
+            self.assertEqual(sleep.call_count, 30)
+
     def test_async_uninstall_waits_for_package_monitor(self):
         app = {"package": "com.example.app"}
         with patch.object(self.service, "require_boot"), patch.object(self.service, "snapshot", return_value={}), patch.object(bridge.runtime, "user_command", return_value=""), patch.object(bridge.runtime, "applications", side_effect=[[app], [app], []]), patch.object(bridge.time, "sleep") as sleep:

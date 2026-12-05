@@ -99,10 +99,15 @@ class Service:
             raise RuntimeError("请先打开 Android 桌面，等待启动完成后重试")
         return state
 
-    def app_command(self, args, timeout):
+    def app_command(self, args, timeout, refused=None):
         output = runtime.user_command(args, timeout=timeout)
         if output:
             self.log(output)
+        # The image's WayDroidService declines some requests itself (removeApp:
+        # a preinstalled app without update). The CLI then logs only "Failed
+        # to uninstall package:", without a Binder exception code.
+        if refused and "Failed to uninstall package:" in output and "Failed with code:" not in output:
+            raise RuntimeError(refused)
         # The pinned Waydroid CLI logs Binder exceptions but can still exit 0.
         failures = ("Failed with code:", "Failed to access IPlatform service",
                     "Failed to uninstall package:", "WayDroid session is stopped",
@@ -237,13 +242,17 @@ class Service:
             installed = {a["package"] for a in runtime.applications()}
             if package not in installed:
                 raise ValueError("应用未安装或列表已改变，请刷新后重试")
-            self.app_command(["app", "remove", package], timeout=120)
-            for attempt in range(10):
+            self.app_command(["app", "remove", package], timeout=120,
+                             refused="Android 拒绝卸载这个应用：预装的系统应用不能卸载。")
+            # Uninstalling is asynchronous; a large application's data (tens of
+            # GB for some games) can take a while to delete.
+            for attempt in range(60):
                 if package not in {a["package"] for a in runtime.applications()}:
                     break
                 time.sleep(1)
             else:
-                raise RuntimeError("应用仍在列表中，卸载未完成")
+                raise RuntimeError("应用仍在列表中，卸载未完成。预装应用只会卸载它的更新；"
+                                   "大型应用可能仍在删除数据，请稍后刷新列表确认。")
         elif method == "install-apk":
             self.require_boot()
             path = Path(params.get("path", ""))
