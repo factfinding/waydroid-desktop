@@ -13,6 +13,11 @@ Android 应用直接是桌面的窗口：工作台的“启动 Android”在后�
 “打开 Android 桌面”在一个窗口里显示完整的 Android 界面。画面走 Waydroid 自己的
 hwcomposer（DMA-BUF），不经过本应用；关闭本应用不会停止 Android 和已打开的应用。
 0.9 删除了 0.3 起的内嵌页签工作区（私有 Sway + WayVNC 像素复制，1280×800、最高 30 fps）。
+
+新安装的 Android 首次启动不显示开机向导（安装时写入 `ro.setupwizard.mode=DISABLED`），
+直接使用桌面会话的语言（如 `zh-CN`）和宿主时区（`persist.sys.locale`、`persist.sys.timezone`）；
+之后在 Android 设置里改的语言和时区会保留。Google 账号在 Play 商店或 Android 的
+“设置 → 密码和账号”中登录，备份和位置也在 Android 设置里。已有的安装保持原配置。
 Helper 的按键映射和共享目录尚未迁移；按应用的窗口大小、GPU 标识和触屏兼容已在应用中心。初版没有多实例、CPU/内存配额或在线更新。
 当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
 Android 侧修复后验证。Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
@@ -201,10 +206,12 @@ Android 画面不经过本应用，也不开放任何端口。关闭主应用不
 ## 版本与来源
 
 镜像固定为 [v0.3.0-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2)，
-Android 16 / LineageOS 23.2，2026-12-03 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
+Android 16 / LineageOS 23.2，2026-12-04 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
 独立应用窗口所需的 Seamless 修复（2026-10-10）、软件渲染所需的 SHM 像素格式、viewport 裁剪边界
 与默认 gralloc 缓冲区元数据修复（2026-10-18）、按应用窗口大小所需的 lineage-sdk WayDroidService
-（2026-12-01），以及 Berberis 翻译器的生产默认设置。旧版 v0.2.3 镜像不含这些组件，
+（2026-12-01）、Berberis 翻译器的生产默认设置，以及 2026-12-04 的三项修复：没有电池的宿主报告为
+交流供电、满电；默认不用滑动锁屏（否则暂停后打开的应用没有窗口）；宿主恢复 Android 后重新开始
+息屏计时。旧版 v0.2.3 镜像不含这些组件，
 本软件不再把它作为配套镜像。
 清单固定压缩/原始镜像哈希；信任来源是管理员安装的本软件包，SHA-256 本身不是发布者签名。
 镜像原先验证环境为 AOSC；本项目的 Debian 测试记录另行记录，不扩大解释为所有环境兼容。

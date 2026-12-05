@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Gdk
 
-from . import doctor, runtime
+from . import doctor, installer, runtime
 
 
 HELPER = "/usr/libexec/waydroid-desktop-helper"
@@ -226,7 +226,9 @@ class Window(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def helper(self, operation, software=False):
-        args = ["pkexec", HELPER, operation] + (["--software"] if software else [])
+        language = installer.session_language(os.environ) if operation == "install" else None
+        args = ["pkexec", HELPER, operation] + (["--software"] if software else []) + \
+            (["--locale", language] if language else [])
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             for line in process.stdout:
                 try:

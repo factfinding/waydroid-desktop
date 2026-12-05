@@ -23,6 +23,11 @@ IMAGES = Path("/etc/waydroid-extra/images")
 CONFIG = Path("/var/lib/waydroid/waydroid.cfg")
 USER_DATA = Path("/var/lib/waydroid/data")
 MODULES = Path("/etc/modules-load.d/waydroid-desktop.conf")
+LOCALE_FILES = (Path("/etc/locale.conf"), Path("/etc/default/locale"))
+LOCALTIME = Path("/etc/localtime")
+TIMEZONE_FILE = Path("/etc/timezone")
+LANGUAGE_TAG = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?")
+TIME_ZONE = re.compile(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*")
 
 
 def trusted_path(path):
@@ -246,7 +251,85 @@ def prepare_syscalls(report):
             MODULES.write_text("# Required by the bundled LoongArch64 Android image.\nla_ow_syscall\n")
 
 
-def install(software=False, images=None):
+def language_tag(name):
+    """The Android language tag of a host locale name (zh_CN.UTF-8 ->
+    zh-CN), or None for C, POSIX and anything that is not a language."""
+    match = re.fullmatch(r"([a-z]{2,3})(?:_([A-Z]{2}))?(?:\.[A-Za-z0-9-]+)?(?:@[A-Za-z0-9]+)?",
+                         name or "")
+    if not match:
+        return None
+    return match[1] + ("-" + match[2] if match[2] else "")
+
+
+def session_language(environ):
+    """The language a desktop session shows its messages in, as an Android
+    tag: the first entry of LANGUAGE, else LC_ALL, LC_MESSAGES or LANG."""
+    names = (environ.get("LANGUAGE", "").split(":")[0], environ.get("LC_ALL"),
+             environ.get("LC_MESSAGES"), environ.get("LANG"))
+    return next((tag for tag in map(language_tag, names) if tag), None)
+
+
+def system_language():
+    """The system locale's language (LANG in locale.conf or
+    /etc/default/locale), for an install started without the session's."""
+    for path in LOCALE_FILES:
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            key, _, value = line.strip().partition("=")
+            if key == "LANG":
+                return language_tag(value.strip().strip("\"'"))
+    return None
+
+
+def host_time_zone():
+    """The host's IANA time zone: where /etc/localtime points below
+    zoneinfo/, else /etc/timezone; None if neither names a zone."""
+    try:
+        target = os.readlink(LOCALTIME)
+    except OSError:
+        target = ""
+    zone = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else ""
+    for prefix in ("posix/", "right/"):
+        zone = zone.removeprefix(prefix)
+    if not zone:
+        try:
+            zone = TIMEZONE_FILE.read_text().strip()
+        except OSError:
+            zone = ""
+    return zone if TIME_ZONE.fullmatch(zone) else None
+
+
+def first_boot_properties(language=None, software=False):
+    """[properties] for waydroid init, which copies them into the
+    waydroid_base.prop that Android loads at every boot. The setup wizard is
+    skipped (Google's, which also runs the LineageOS pages): accounts, backup
+    and location are set later in Android's settings. Android starts in the
+    session's language and the host's time zone instead; both are persist.*
+    defaults, so what the user picks in Android later stays."""
+    properties = {"ro.setupwizard.mode": "DISABLED"}
+    language = language or system_language()
+    if language:
+        properties["persist.sys.locale"] = language
+    zone = host_time_zone()
+    if zone:
+        properties["persist.sys.timezone"] = zone
+    if software:
+        properties.update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
+    return properties
+
+
+def write_first_boot_config(language=None, software=False):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    trusted_path(CONFIG.parent)
+    # init merges this properties section into its generated config.
+    CONFIG.write_text("[properties]\n" + "".join(
+        f"{key} = {value}\n" for key, value in first_boot_properties(language, software).items()))
+
+
+def install(software=False, images=None, language=None):
     report = doctor.collect()
     doctor.check_for_install(report)
     prepare_syscalls(report)
@@ -283,11 +366,7 @@ def install(software=False, images=None):
     receipt = dict(release=manifest["release"], phase="initializing", software=software)
     atomic_json(STATE / "receipt.json", receipt)
     emit("step", "初始化 Android 容器", progress=0.85)
-    if software:
-        CONFIG.parent.mkdir(parents=True, exist_ok=True)
-        trusted_path(CONFIG.parent)
-        # init merges this properties section into its generated config.
-        CONFIG.write_text("[properties]\nro.hardware.gralloc = default\nro.hardware.egl = swiftshader\n")
+    write_first_boot_config(language, software)
     run(["waydroid", "init", "-i", IMAGES])
     config = configparser.ConfigParser()
     config.read(CONFIG)
@@ -309,12 +388,17 @@ def privileged_main(argv):
     parser.add_argument("--software", action="store_true")
     parser.add_argument("--images", metavar="DIR",
                         help="已下载的 system.img.zst 和 vendor.img.zst 所在的文件夹（代替下载）")
+    parser.add_argument("--locale", metavar="TAG",
+                        help="Android 首次启动使用的语言，如 zh-CN（默认取系统语言）")
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
         parser.error("请通过桌面程序的授权提示或 sudo 执行")
     if args.images is not None and (args.operation != "install" or not os.path.isabs(args.images)
                                     or not os.path.isdir(args.images)):
         parser.error("--images 需要一个已存在文件夹的绝对路径，且只用于 install")
+    if args.locale is not None and (args.operation != "install"
+                                    or not LANGUAGE_TAG.fullmatch(args.locale)):
+        parser.error("--locale 需要 zh-CN 这样的语言标记，且只用于 install")
     os.umask(0o022)
     # A fixed environment also protects subprocess calls made by shared probes.
     os.environ.clear()
@@ -329,7 +413,7 @@ def privileged_main(argv):
             except BlockingIOError:
                 raise RuntimeError("另一个安装任务正在运行，请等待其完成") from None
             if args.operation == "install":
-                install(args.software, args.images)
+                install(args.software, args.images, args.locale)
             else:
                 if not CONFIG.exists():
                     raise RuntimeError("请先完成安装")

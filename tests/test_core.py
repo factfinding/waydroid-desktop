@@ -491,6 +491,65 @@ class InstallerTests(unittest.TestCase):
                     installer.privileged_main(argv)
             install.assert_not_called()
 
+    def test_locale_option_is_a_language_tag_for_install(self):
+        with patch.object(installer.os, "geteuid", return_value=0), patch.object(installer, "install") as install, \
+                patch("sys.stderr", new_callable=io.StringIO):
+            for argv in (["install", "--locale", "zh_CN.UTF-8"], ["install", "--locale", "zh-CN\nro.x=1"],
+                         ["start-service", "--locale", "zh-CN"]):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    installer.privileged_main(argv)
+            install.assert_not_called()
+
+    def test_session_language_becomes_an_android_tag(self):
+        for environ, tag in (({"LANG": "zh_CN.UTF-8"}, "zh-CN"),
+                             ({"LANGUAGE": "zh_TW:en_US", "LANG": "en_US.UTF-8"}, "zh-TW"),
+                             ({"LC_ALL": "C.UTF-8", "LANG": "de_DE.UTF-8@euro"}, "de-DE"),
+                             ({"LANG": "eo.UTF-8"}, "eo"),
+                             ({"LANG": "C"}, None), ({}, None),
+                             ({"LANG": "zh_CN.UTF-8\nro.x=1"}, None)):
+            with self.subTest(environ=environ):
+                self.assertEqual(installer.session_language(environ), tag)
+
+    def test_host_time_zone_follows_localtime(self):
+        link, timezone = self.root / "localtime", self.root / "timezone"
+        with patch.object(installer, "LOCALTIME", link), patch.object(installer, "TIMEZONE_FILE", timezone):
+            self.assertIsNone(installer.host_time_zone())
+            timezone.write_text("Europe/Berlin\n")
+            self.assertEqual(installer.host_time_zone(), "Europe/Berlin")
+            link.symlink_to("/usr/share/zoneinfo/Asia/Shanghai")
+            self.assertEqual(installer.host_time_zone(), "Asia/Shanghai")
+            link.unlink()
+            link.symlink_to("../usr/share/zoneinfo/posix/Etc/GMT+8")
+            self.assertEqual(installer.host_time_zone(), "Etc/GMT+8")
+            link.unlink()
+            timezone.write_text("../../etc/passwd\n")
+            self.assertIsNone(installer.host_time_zone())
+
+    def test_first_boot_skips_the_setup_wizard_in_the_host_language_and_zone(self):
+        with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
+            self.assertEqual(installer.first_boot_properties("zh-CN"),
+                             {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
+                              "persist.sys.timezone": "Asia/Shanghai"})
+            self.assertEqual(installer.first_boot_properties("zh-CN", software=True)["ro.hardware.egl"],
+                             "swiftshader")
+        locale = self.root / "locale.conf"
+        locale.write_text('LANG="en_GB.UTF-8"\n')
+        with patch.object(installer, "host_time_zone", return_value=None), \
+                patch.object(installer, "LOCALE_FILES", (self.root / "missing", locale)):
+            self.assertEqual(installer.first_boot_properties(),
+                             {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "en-GB"})
+
+    def test_first_boot_config_is_read_by_waydroid_init(self):
+        import configparser
+        with patch.object(installer, "trusted_path"), \
+                patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
+            installer.write_first_boot_config("zh-CN", software=False)
+        config = configparser.ConfigParser()
+        config.read(self.config)
+        self.assertEqual(dict(config["properties"]),
+                         {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
+                          "persist.sys.timezone": "Asia/Shanghai"})
+
     @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
     def test_real_decompressor_accepts_correct_image(self):
         source = self.root / "source.zst"

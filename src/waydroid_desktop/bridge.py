@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, app_props, berberis, doctor, runtime, settings
+from . import __version__, app_props, berberis, doctor, installer, runtime, settings
 
 
 HELPER = "/usr/libexec/waydroid-desktop-helper"
@@ -54,8 +54,11 @@ class Service:
         if images is not None and (operation != "install" or not isinstance(images, str)
                                    or not os.path.isabs(images) or not os.path.isdir(images)):
             raise ValueError("请选择已下载镜像所在的文件夹")
+        # pkexec clears the environment: Android's first boot gets this
+        # session's language as an argument.
+        language = installer.session_language(os.environ) if operation == "install" else None
         args = ["pkexec", HELPER, operation] + (["--software"] if software else []) + \
-            (["--images", images] if images else [])
+            (["--images", images] if images else []) + (["--locale", language] if language else [])
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True) as process:
             for line in process.stdout:

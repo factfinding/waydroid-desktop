@@ -133,8 +133,19 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.helper("arbitrary-operation")
 
+    def test_install_passes_the_session_language(self):
+        with patch.object(bridge.subprocess, "Popen") as popen, \
+                patch.dict(bridge.os.environ, {"LANG": "zh_CN.UTF-8"}, clear=True):
+            popen.return_value.__enter__.return_value.stdout = []
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            self.service.helper("install", False)
+            self.assertEqual(popen.call_args[0][0], ["pkexec", bridge.HELPER, "install", "--locale", "zh-CN"])
+            self.service.helper("start-service")
+            self.assertEqual(popen.call_args[0][0], ["pkexec", bridge.HELPER, "start-service"])
+
     def test_downloaded_images_go_to_the_helper_as_a_folder(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.subprocess, "Popen") as popen:
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.subprocess, "Popen") as popen, \
+                patch.dict(bridge.os.environ, {"LANG": "C.UTF-8"}, clear=True):
             popen.return_value.__enter__.return_value.stdout = []
             popen.return_value.__enter__.return_value.wait.return_value = 0
             self.service.helper("install", True, folder)
