@@ -4,7 +4,7 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
-## 0.9.2 X11 兼容窗口、暂停与开机向导（2026-12-04）
+## 0.9.2 X11 兼容窗口、暂停、开机向导与时区（2026-12-04—05）
 
 在干净的 `aosc-desktop-test`（AOSC OS、KVM、Plasma X11 会话、软件渲染）里安装
 v0.3.0 镜像和本版本：
@@ -40,6 +40,36 @@ v0.3.0 镜像和本版本：
   测试中从 root 的 SSH 会话用 `su -` 启动控制中心时，polkit 不把它算作活动会话，
   读取翻译状态被拒（“授权已取消或被拒绝”）；用 `systemd-run --user --scope` 启动
   则正常，应用卡片显示 AOT 状态。
+
+12 月 5 日在 `debian-loong64-test`（Debian forky/loong64、KVM、Plasma Wayland 会话、软件渲染）里
+全新安装 v0.3.0 最终镜像（system `80406dd6`、vendor `5ba291c7`）和本版本：
+
+- 新安装默认跳过开机向导：安装程序写入 `ro.setupwizard.mode=DISABLED`，按会话语言写入
+  `persist.sys.locale`（`--locale`），按 `/etc/localtime` 写入时区；已有安装不变。开机后
+  直接显示启动器，界面为中文。首次开机后 `persist.sys.device_provisioned` 可能几分钟仍为空
+  （AMS 主线程忙），所以 `ro.setupwizard.mode=DISABLED` 也算作已完成向导。跳过 Google 向导
+  后，LineageOS 向导曾作为主屏启动并禁用状态栏，镜像已修正（packages/apps/SetupWizard）。
+- 暂停时间不再计入超时。容器冻结期间 uptime 照常增长：此前首次暂停后恢复时，Watchdog 把
+  冻结时间算作阻塞，重启了 system_server（刚打开的应用窗口随即消失，应用列表只剩“设置”）；
+  服务和广播超时也把冻结时间算进去，弹出“设置向导没有响应”。镜像修正后，开机、暂停 300 秒
+  再打开应用，system_server 不变，没有 ANR；手动冻结 92 秒后 Watchdog 记录
+  `Not running for 77487 ms, not counted`。
+- Google 开机向导在首次开机几分钟后会把时区改成 America/Los_Angeles（走完或跳过都会）。
+  安装程序现在同时写入 `persist.waydroid.host_timezone`，镜像在开机时、每分钟和时区变化时
+  让 Android 跟随它：向导改成洛杉矶后不到一分钟改回 Asia/Shanghai；把属性改为
+  Europe/Berlin，43 秒后跟随。设置页新增“跟随主机时区”，保存后一分钟内生效，无需重启；
+  控制中心每次开机检查一次主机时区，主机时区变了就更新属性。
+- 新安装没有设置窗口和光标两个属性，首次保存任何设置都会把它们写成 `false` 并提示重启
+  Android。现在按含义比较：未设置的开关就是关闭，不再改写；只改时区时不提示重启。
+- 测试边界：暂停时应用中心多一行暂停说明，卡片随之下移；暂停时设置页不能修改（冻结的
+  容器无法读写属性），提示文字仍是“启动 Android 后可以读取和修改这些设置”。设置保存失败
+  的提示显示在页面顶部，页面滚到底部时看不到。
+
+同日在 `aosc-desktop-test`（X11）里保留已有数据换上同一对镜像，并升级本版本：开机 255 秒，
+没有锁屏；开机 88 秒后暂停，保持 300 秒后在应用中心点“文件”，文件显示在 Weston 窗口中，
+system_server 不变，Watchdog 记录 `Not running for 371555 ms, not counted`，没有新的 ANR。
+已有安装不写 `persist.waydroid.host_timezone`，“跟随主机时区”保持关闭；这台虚拟机没有
+`/etc/localtime`，打开开关保存时提示“无法确定主机时区”，属性不变。
 
 ## 0.9 删除内嵌页签，按应用的窗口大小（2026-12-01）
 
