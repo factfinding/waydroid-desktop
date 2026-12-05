@@ -206,12 +206,12 @@ Android 画面不经过本应用，也不开放任何端口。关闭主应用不
 ## 版本与来源
 
 镜像固定为 [v0.3.0-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2)，
-Android 16 / LineageOS 23.2，2026-12-04 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
+Android 16 / LineageOS 23.2，2026-12-05 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
 独立应用窗口所需的 Seamless 修复（2026-10-10）、软件渲染所需的 SHM 像素格式、viewport 裁剪边界
 与默认 gralloc 缓冲区元数据修复（2026-10-18）、按应用窗口大小所需的 lineage-sdk WayDroidService
-（2026-12-01）、Berberis 翻译器的生产默认设置，以及 2026-12-04 的三项修复：没有电池的宿主报告为
+（2026-12-01）、Berberis 翻译器的生产默认设置，以及安装测试中发现的四项修复：没有电池的宿主报告为
 交流供电、满电；默认不用滑动锁屏（否则暂停后打开的应用没有窗口）；宿主恢复 Android 后重新开始
-息屏计时。旧版 v0.2.3 镜像不含这些组件，
+息屏计时；跳过 Google 开机向导后，LineageOS 开机向导不再接管桌面、不再禁用状态栏。旧版 v0.2.3 镜像不含这些组件，
 本软件不再把它作为配套镜像。
 清单固定压缩/原始镜像哈希；信任来源是管理员安装的本软件包，SHA-256 本身不是发布者签名。
 镜像原先验证环境为 AOSC；本项目的 Debian 测试记录另行记录，不扩大解释为所有环境兼容。
