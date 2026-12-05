@@ -305,6 +305,33 @@ def host_time_zone():
     return zone if TIME_ZONE.fullmatch(zone) else None
 
 
+DEV_DRI = Path("/dev/dri")
+SYS_DRM = Path("/sys/class/drm")
+# Kernel drivers whose render nodes Waydroid skips (tools/helpers/gpu.py).
+WAYDROID_UNSUPPORTED_DRIVERS = ("nvidia",)
+# The only hardware gralloc in the image. Waydroid's own GPU choice, "gbm", is
+# a gralloc module the image does not ship.
+HARDWARE_GRALLOC = "minigbm_gbm_mesa"
+
+
+def render_node():
+    """The render node waydroid init takes for its GPU path, found as its
+    getDriNode() does without a configured drm_device: the first
+    /dev/dri/renderD* whose kernel driver it supports. None: Waydroid renders
+    in software."""
+    for node in sorted(DEV_DRI.glob("renderD*")):
+        driver = ""
+        try:
+            for line in (SYS_DRM / node.name / "device/uevent").read_text().splitlines():
+                if line.startswith("DRIVER="):
+                    driver = line[len("DRIVER="):]
+        except OSError:
+            pass
+        if driver not in WAYDROID_UNSUPPORTED_DRIVERS:
+            return str(node)
+    return None
+
+
 def first_boot_properties(language=None, software=False):
     """[properties] for waydroid init, which copies them into the
     waydroid_base.prop that Android loads at every boot. The setup wizard is
@@ -314,7 +341,13 @@ def first_boot_properties(language=None, software=False):
     later stays. Its time zone follows the host's: the image applies
     HOST_TIME_ZONE while it is set (Google's setup wizard sets its own default
     zone a few minutes after the first boot, completed or skipped), and the
-    desktop's settings can turn that off."""
+    desktop's settings can turn that off.
+
+    On a GPU Waydroid picks the "gbm" gralloc, which the image lacks: Android
+    falls back to gralloc.default, whose buffers the GPU cannot import, and
+    surfaceflinger aborts at every boot ("Failed to create a valid texture").
+    The image's minigbm gralloc replaces it. Software rendering, chosen by the
+    user or by Waydroid when no render node fits, keeps its own gralloc."""
     properties = {"ro.setupwizard.mode": "DISABLED"}
     language = language or system_language()
     if language:
@@ -325,6 +358,8 @@ def first_boot_properties(language=None, software=False):
         properties[HOST_TIME_ZONE] = zone
     if software:
         properties.update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
+    elif render_node():
+        properties["ro.hardware.gralloc"] = HARDWARE_GRALLOC
     return properties
 
 

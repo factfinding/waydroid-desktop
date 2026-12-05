@@ -535,7 +535,8 @@ class InstallerTests(unittest.TestCase):
             self.assertIsNone(installer.host_time_zone())
 
     def test_first_boot_skips_the_setup_wizard_in_the_host_language_and_zone(self):
-        with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
+        with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"), \
+                patch.object(installer, "render_node", return_value=None):
             self.assertEqual(installer.first_boot_properties("zh-CN"),
                              {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
                               "persist.sys.timezone": "Asia/Shanghai",
@@ -545,13 +546,46 @@ class InstallerTests(unittest.TestCase):
         locale = self.root / "locale.conf"
         locale.write_text('LANG="en_GB.UTF-8"\n')
         with patch.object(installer, "host_time_zone", return_value=None), \
+                patch.object(installer, "render_node", return_value=None), \
                 patch.object(installer, "LOCALE_FILES", (self.root / "missing", locale)):
             self.assertEqual(installer.first_boot_properties(),
                              {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "en-GB"})
 
+    def test_gpu_first_boot_uses_the_gralloc_the_image_ships(self):
+        with patch.object(installer, "host_time_zone", return_value=None), \
+                patch.object(installer, "render_node", return_value="/dev/dri/renderD128"):
+            self.assertEqual(installer.first_boot_properties("zh-CN")["ro.hardware.gralloc"],
+                             "minigbm_gbm_mesa")
+            software = installer.first_boot_properties("zh-CN", software=True)
+            self.assertEqual(software["ro.hardware.gralloc"], "default")
+            self.assertEqual(software["ro.hardware.egl"], "swiftshader")
+        with patch.object(installer, "host_time_zone", return_value=None), \
+                patch.object(installer, "render_node", return_value=None):
+            self.assertNotIn("ro.hardware.gralloc", installer.first_boot_properties("zh-CN"))
+
+    def test_render_node_is_the_one_waydroid_takes(self):
+        dri, drm = self.root / "dev/dri", self.root / "sys/class/drm"
+        dri.mkdir(parents=True)
+
+        def node(name, driver=None):
+            (dri / name).touch()
+            if driver is not None:
+                (drm / name / "device").mkdir(parents=True)
+                (drm / name / "device/uevent").write_text(f"DRIVER={driver}\nPCI_ID=1002:67DF\n")
+
+        with patch.object(installer, "DEV_DRI", dri), patch.object(installer, "SYS_DRM", drm):
+            self.assertIsNone(installer.render_node())
+            node("renderD128", "nvidia")
+            self.assertIsNone(installer.render_node())
+            node("renderD129", "amdgpu")
+            self.assertEqual(installer.render_node(), str(dri / "renderD129"))
+            node("renderD127")
+            self.assertEqual(installer.render_node(), str(dri / "renderD127"))
+
     def test_first_boot_config_is_read_by_waydroid_init(self):
         import configparser
         with patch.object(installer, "trusted_path"), \
+                patch.object(installer, "render_node", return_value=None), \
                 patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
             installer.write_first_boot_config("zh-CN", software=False)
         config = configparser.ConfigParser()
