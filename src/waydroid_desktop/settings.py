@@ -70,13 +70,24 @@ def validate(values):
     return result
 
 
+def _stored(key, raw):
+    """What validate() makes of the value read() reports for a property. A
+    new install has none of them set: an unset switch is off and an unset size
+    is the default, and saving must leave such a property alone."""
+    if key in SWITCHES:
+        return "true" if raw in ("true", "1") else "false"
+    if key == "timezone":
+        return raw
+    return str(int(raw)) if raw and int(raw) else ""
+
+
 def apply(values):
     desired = validate(values)
     previous = read_raw()
     changed = []
     try:
         for key, value in desired.items():
-            if value == previous[key]:
+            if value == _stored(key, previous[key]):
                 continue
             # Include a failed write: the command can change the property before
             # reporting failure, and upstream can silently ignore operations.

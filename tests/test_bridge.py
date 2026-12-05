@@ -88,6 +88,17 @@ class SettingsTests(unittest.TestCase):
             result = settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=False))
             self.assertTrue(result["restart_required"])
 
+    def test_properties_that_already_mean_the_value_are_left_alone(self):
+        # A new install sets none of the display properties: saving only the
+        # time zone must neither write the switches nor ask for a restart.
+        props, command = self.fake_props(cursor="1", height="0")
+        with patch.object(settings, "user_command", side_effect=command),                 patch.object(settings, "host_time_zone", return_value="Asia/Shanghai"):
+            result = settings.apply(dict(seamless=False, cursor=True, width=0, height=0, timezone=True))
+        self.assertEqual([props[settings.PROPERTIES[key]] for key in ("seamless", "cursor", "height")],
+                         ["", "1", "0"])
+        self.assertEqual(props[settings.HOST_TIME_ZONE], "Asia/Shanghai")
+        self.assertEqual((result["changed"], result["restart_required"]), (True, False))
+
     def test_following_needs_a_host_time_zone(self):
         with patch.object(settings, "user_command") as command, \
                 patch.object(settings, "host_time_zone", return_value=None):
