@@ -8,9 +8,9 @@
   "images": {
     "system": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/system.img.zst",
-      "size": 993404951,
-      "sha256": "75cc09d3b293b304b2f4eb4b08a6ddcb2670a13b5eafe10ddb5049331b6a7804",
-      "image_sha256": "ccaeabd24da2f1e94217df3ee2049baf732c67b771ed3f24d85a4c9995ba4b0b"
+      "size": 993236386,
+      "sha256": "3f0525bb61a8d7a59869dee5dcdaeb367ee2462f05f3cbdd1cac08ef35d3bd95",
+      "image_sha256": "80406dd61105673dcf211b1dd3322d5a7a1eaddfc91471adad0343d264be2a61"
     },
     "vendor": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/vendor.img.zst",
