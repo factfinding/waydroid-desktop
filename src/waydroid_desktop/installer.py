@@ -28,6 +28,9 @@ LOCALTIME = Path("/etc/localtime")
 TIMEZONE_FILE = Path("/etc/timezone")
 LANGUAGE_TAG = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?")
 TIME_ZONE = re.compile(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*")
+# While set, the image keeps Android's time zone at this one (empty: Android's
+# own setting).
+HOST_TIME_ZONE = "persist.waydroid.host_timezone"
 
 
 def trusted_path(path):
@@ -307,8 +310,11 @@ def first_boot_properties(language=None, software=False):
     waydroid_base.prop that Android loads at every boot. The setup wizard is
     skipped (Google's, which also runs the LineageOS pages): accounts, backup
     and location are set later in Android's settings. Android starts in the
-    session's language and the host's time zone instead; both are persist.*
-    defaults, so what the user picks in Android later stays."""
+    session's language, a persist.* default, so what the user picks in Android
+    later stays. Its time zone follows the host's: the image applies
+    HOST_TIME_ZONE while it is set (Google's setup wizard sets its own default
+    zone a few minutes after the first boot, completed or skipped), and the
+    desktop's settings can turn that off."""
     properties = {"ro.setupwizard.mode": "DISABLED"}
     language = language or system_language()
     if language:
@@ -316,6 +322,7 @@ def first_boot_properties(language=None, software=False):
     zone = host_time_zone()
     if zone:
         properties["persist.sys.timezone"] = zone
+        properties[HOST_TIME_ZONE] = zone
     if software:
         properties.update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
     return properties

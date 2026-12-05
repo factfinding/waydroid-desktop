@@ -1,5 +1,6 @@
 """A small, validated settings surface shared by the desktop shells."""
 
+from .installer import HOST_TIME_ZONE, TIME_ZONE, host_time_zone
 from .runtime import user_command
 
 
@@ -8,15 +9,22 @@ PROPERTIES = {
     "cursor": "persist.waydroid.cursor_on_subsurface",
     "width": "persist.waydroid.width",
     "height": "persist.waydroid.height",
+    # The host's zone while Android follows it, else empty.
+    "timezone": HOST_TIME_ZONE,
 }
+SWITCHES = ("seamless", "cursor")
+# The image applies the time zone within a minute; the others need a restart.
+LIVE = ("timezone",)
 
 
 def read_raw():
     values = {}
     for key, prop in PROPERTIES.items():
         raw = user_command(["prop", "get", prop]).strip()
-        if key in ("seamless", "cursor"):
+        if key in SWITCHES:
             valid = raw in ("", "true", "false", "1", "0")
+        elif key == "timezone":
+            valid = raw == "" or bool(TIME_ZONE.fullmatch(raw))
         else:
             valid = raw == "" or (raw.isascii() and raw.isdecimal())
         if not valid:
@@ -26,8 +34,15 @@ def read_raw():
 
 
 def read():
-    return {key: raw in ("true", "1") if key in ("seamless", "cursor") else int(raw or 0)
-            for key, raw in read_raw().items()}
+    values = {}
+    for key, raw in read_raw().items():
+        if key in SWITCHES:
+            values[key] = raw in ("true", "1")
+        elif key == "timezone":
+            values[key] = raw != ""
+        else:
+            values[key] = int(raw or 0)
+    return values
 
 
 def validate(values):
@@ -35,10 +50,17 @@ def validate(values):
         raise ValueError("设置字段不完整或包含未知字段")
     result = {}
     for key, value in values.items():
-        if key in ("seamless", "cursor"):
+        if key in SWITCHES:
             if type(value) is not bool:
                 raise ValueError("窗口和光标设置必须是布尔值")
             result[key] = "true" if value else "false"
+        elif key == "timezone":
+            if type(value) is not bool:
+                raise ValueError("时区设置必须是布尔值")
+            zone = host_time_zone() if value else ""
+            if zone is None:
+                raise ValueError("无法确定主机时区（/etc/localtime 未指向时区）")
+            result[key] = zone
         else:
             if type(value) is not int or (value != 0 and not 320 <= value <= 3840):
                 raise ValueError("分辨率应为 320–3840，或设为 0 使用默认值")
@@ -75,4 +97,28 @@ def apply(values):
                 failed.append(key)
         suffix = "；未能恢复：" + ", ".join(failed) if failed else "；已恢复原设置"
         raise RuntimeError(str(exc) + suffix) from exc
-    return {"values": read(), "restart_required": bool(changed)}
+    return {"values": read(), "changed": bool(changed),
+            "restart_required": any(key not in LIVE for key in changed)}
+
+
+_followed = None
+
+
+def follow_host_time_zone(booted):
+    """While Android follows the host's time zone (HOST_TIME_ZONE is set),
+    keeps the property at the host's current zone; the image applies it.
+    Checked once per boot and host zone. Returns the zone it set, if any."""
+    global _followed
+    zone = host_time_zone()
+    if not booted or not zone or zone == _followed:
+        if not booted:
+            _followed = None
+        return None
+    _followed = zone
+    current = user_command(["prop", "get", HOST_TIME_ZONE]).strip()
+    if not current or current == zone:
+        return None
+    user_command(["prop", "set", HOST_TIME_ZONE, zone])
+    if user_command(["prop", "get", HOST_TIME_ZONE]).strip() != zone:
+        raise RuntimeError("未能更新 Android 跟随的主机时区")
+    return zone

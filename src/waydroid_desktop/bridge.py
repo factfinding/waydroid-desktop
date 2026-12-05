@@ -76,6 +76,12 @@ class Service:
         if full or self.report is None:
             self.report = doctor.collect()
         state = runtime.status()
+        try:
+            zone = settings.follow_host_time_zone(bool(state.get("boot")))
+            if zone:
+                self.log("Android 时区跟随主机：" + zone)
+        except Exception as exc:
+            self.log("未能让 Android 时区跟随主机：" + str(exc)[:300])
         state["initialized"] = doctor.is_initialized()
         return {"state": state, "report": self.report, "version": __version__,
                 "release": release_summary(),

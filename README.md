@@ -15,9 +15,12 @@ hwcomposer（DMA-BUF），不经过本应用；关闭本应用不会停止 Andro
 0.9 删除了 0.3 起的内嵌页签工作区（私有 Sway + WayVNC 像素复制，1280×800、最高 30 fps）。
 
 新安装的 Android 首次启动不显示开机向导（安装时写入 `ro.setupwizard.mode=DISABLED`），
-直接使用桌面会话的语言（如 `zh-CN`）和宿主时区（`persist.sys.locale`、`persist.sys.timezone`）；
-之后在 Android 设置里改的语言和时区会保留。Google 账号在 Play 商店或 Android 的
-“设置 → 密码和账号”中登录，备份和位置也在 Android 设置里。已有的安装保持原配置。
+直接使用桌面会话的语言（如 `zh-CN`，`persist.sys.locale`），之后在 Android 设置里改的语言会保留。
+Android 的时区跟随宿主（`persist.waydroid.host_timezone`，配套镜像在一分钟内应用，
+并纠正 Google 开机向导在首次启动几分钟后设置的 America/Los_Angeles）；
+设置页的“跟随主机时区”关闭后，可在 Android 设置里自选时区。Google 账号在 Play 商店或 Android 的
+“设置 → 密码和账号”中登录，备份和位置也在 Android 设置里。已有的安装保持原配置，
+可在设置页打开“跟随主机时区”。
 Helper 的按键映射和共享目录尚未迁移；按应用的窗口大小、GPU 标识和触屏兼容已在应用中心。初版没有多实例、CPU/内存配额或在线更新。
 当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
 Android 侧修复后验证。Debian VM 的软件渲染路径已验证真实 Canvas、RGB565

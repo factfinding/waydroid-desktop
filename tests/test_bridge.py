@@ -8,14 +8,17 @@ from waydroid_desktop import bridge, settings
 
 class SettingsTests(unittest.TestCase):
     def values(self, **overrides):
-        return dict(seamless=False, cursor=False, width=1280, height=800, **overrides)
+        return dict(seamless=False, cursor=False, width=1280, height=800, timezone=False, **overrides)
 
     def test_invalid_settings_cannot_execute_commands(self):
-        examples = [dict(seamless="true", cursor=False, width=1280, height=800),
-                    dict(seamless=True, cursor=False, width=True, height=800),
-                    dict(seamless=True, cursor=False, width=1, height=800),
-                    dict(seamless=False, cursor=False, width=0, height=800),
-                    dict(seamless=False, cursor=False, width=1280, height=800, command="whoami")]
+        examples = [dict(seamless="true", cursor=False, width=1280, height=800, timezone=False),
+                    dict(seamless=True, cursor=False, width=True, height=800, timezone=False),
+                    dict(seamless=True, cursor=False, width=1, height=800, timezone=False),
+                    dict(seamless=False, cursor=False, width=0, height=800, timezone=False),
+                    dict(seamless=False, cursor=False, width=1280, height=800, timezone="Asia/Shanghai"),
+                    dict(seamless=False, cursor=False, width=1280, height=800),
+                    dict(seamless=False, cursor=False, width=1280, height=800, timezone=False,
+                         command="whoami")]
         with patch.object(settings, "user_command") as command:
             for value in examples:
                 with self.subTest(value=value), self.assertRaises(ValueError):
@@ -23,7 +26,8 @@ class SettingsTests(unittest.TestCase):
             command.assert_not_called()
 
     def test_default_resolution_is_unset(self):
-        self.assertEqual(settings.validate(dict(seamless=False, cursor=True, width=0, height=0))["width"], "")
+        self.assertEqual(settings.validate(dict(seamless=False, cursor=True, width=0, height=0,
+                                                timezone=False))["width"], "")
 
     def test_upstream_error_text_is_not_a_default_setting(self):
         with patch.object(settings, "user_command", return_value="[10:42:00] Failed to access IPlatform service"):
@@ -31,7 +35,8 @@ class SettingsTests(unittest.TestCase):
                 settings.read()
 
     def test_silent_write_failure_restores_every_changed_property(self):
-        props = {prop: value for prop, value in zip(settings.PROPERTIES.values(), ("false", "false", "1024", "768"))}
+        props = {prop: value for prop, value in zip(settings.PROPERTIES.values(),
+                                                    ("false", "false", "1024", "768", ""))}
         original = props.copy()
         def command(args):
             if args[1] == "get":
@@ -42,7 +47,7 @@ class SettingsTests(unittest.TestCase):
             return ""
         with patch.object(settings, "user_command", side_effect=command):
             with self.assertRaisesRegex(RuntimeError, "已恢复原设置"):
-                settings.apply(dict(seamless=True, cursor=True, width=1280, height=800))
+                settings.apply(dict(seamless=True, cursor=True, width=1280, height=800, timezone=False))
         self.assertEqual(props, original)
 
     def test_failed_rollback_is_reported(self):
@@ -50,13 +55,73 @@ class SettingsTests(unittest.TestCase):
         def command(args):
             nonlocal count
             if args[1] == "get":
-                return "false" if "windows" in args[2] or "cursor" in args[2] else "0"
+                return "false" if "windows" in args[2] or "cursor" in args[2] else \
+                    "" if "timezone" in args[2] else "0"
             count += 1
             raise RuntimeError("connection lost")
         with patch.object(settings, "user_command", side_effect=command):
             with self.assertRaisesRegex(RuntimeError, "未能恢复：seamless"):
-                settings.apply(dict(seamless=True, cursor=False, width=0, height=0))
+                settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=False))
         self.assertEqual(count, 2)
+
+    def fake_props(self, **values):
+        props = {prop: "" for prop in settings.PROPERTIES.values()}
+        props.update({settings.PROPERTIES[key]: value for key, value in values.items()})
+        def command(args):
+            if args[1] == "get":
+                return props[args[2]]
+            props[args[2]] = args[3]
+            return ""
+        return props, command
+
+    def test_following_the_host_time_zone_stores_the_zone_and_needs_no_restart(self):
+        props, command = self.fake_props(seamless="false", cursor="false")
+        with patch.object(settings, "user_command", side_effect=command), \
+                patch.object(settings, "host_time_zone", return_value="Asia/Shanghai"):
+            result = settings.apply(dict(seamless=False, cursor=False, width=0, height=0, timezone=True))
+            self.assertEqual(props[settings.HOST_TIME_ZONE], "Asia/Shanghai")
+            self.assertEqual((result["values"]["timezone"], result["changed"], result["restart_required"]),
+                             (True, True, False))
+            result = settings.apply(dict(seamless=False, cursor=False, width=0, height=0, timezone=False))
+            self.assertEqual(props[settings.HOST_TIME_ZONE], "")
+            self.assertFalse(result["values"]["timezone"])
+            result = settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=False))
+            self.assertTrue(result["restart_required"])
+
+    def test_following_needs_a_host_time_zone(self):
+        with patch.object(settings, "user_command") as command, \
+                patch.object(settings, "host_time_zone", return_value=None):
+            with self.assertRaisesRegex(ValueError, "主机时区"):
+                settings.apply(dict(seamless=False, cursor=False, width=0, height=0, timezone=True))
+            command.assert_not_called()
+
+    def test_a_property_that_names_no_zone_is_not_a_setting(self):
+        props, command = self.fake_props(timezone="../../etc/passwd")
+        with patch.object(settings, "user_command", side_effect=command):
+            with self.assertRaisesRegex(RuntimeError, "无法读取显示设置：timezone"):
+                settings.read()
+
+    def test_android_follows_a_changed_host_time_zone_once_per_boot(self):
+        props, command = self.fake_props(timezone="Asia/Shanghai")
+        with patch.object(settings, "user_command", side_effect=command) as user, \
+                patch.object(settings, "host_time_zone", return_value="Europe/Berlin"), \
+                patch.object(settings, "_followed", None):
+            self.assertIsNone(settings.follow_host_time_zone(False))
+            user.assert_not_called()
+            self.assertEqual(settings.follow_host_time_zone(True), "Europe/Berlin")
+            self.assertEqual(props[settings.HOST_TIME_ZONE], "Europe/Berlin")
+            calls = user.call_count
+            self.assertIsNone(settings.follow_host_time_zone(True))
+            self.assertEqual(user.call_count, calls)
+
+    def test_android_that_does_not_follow_keeps_its_time_zone(self):
+        props, command = self.fake_props()
+        with patch.object(settings, "user_command", side_effect=command) as user, \
+                patch.object(settings, "host_time_zone", return_value="Europe/Berlin"), \
+                patch.object(settings, "_followed", None):
+            self.assertIsNone(settings.follow_host_time_zone(True))
+            self.assertEqual(props[settings.HOST_TIME_ZONE], "")
+            self.assertEqual([call.args[0][1] for call in user.call_args_list], ["get"])
 
 
 class BridgeTests(unittest.TestCase):

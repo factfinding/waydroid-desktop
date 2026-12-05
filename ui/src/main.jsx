@@ -416,7 +416,9 @@ function Desktop() {
       return {
         message: result.restart_required
           ? "设置已保存，重启 Android 后完整生效"
-          : "设置没有变化",
+          : result.changed
+            ? "设置已保存"
+            : "设置没有变化",
       };
     });
   }
@@ -1112,8 +1114,28 @@ function Desktop() {
                       <span />
                     </button>
                   </div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>跟随主机时区</strong>
+                      <p>
+                        Android 的时区与本机保持一致，一分钟内生效。关闭后可在
+                        Android 系统设置中自选时区。
+                      </p>
+                    </div>
+                    <button
+                      role="switch"
+                      aria-label="跟随主机时区"
+                      aria-checked={draft?.timezone || false}
+                      className={`switch ${draft?.timezone ? "on" : ""}`}
+                      onClick={() =>
+                        setDraft({ ...draft, timezone: !draft.timezone })
+                      }
+                    >
+                      <span />
+                    </button>
+                  </div>
                   <div className="settings-actions">
-                    <span>修改后需要重启 Android 完整生效。</span>
+                    <span>窗口和光标设置需要重启 Android 完整生效。</span>
                     <Button
                       kind="primary"
                       icon={Check}

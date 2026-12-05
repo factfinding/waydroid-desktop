@@ -538,7 +538,8 @@ class InstallerTests(unittest.TestCase):
         with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
             self.assertEqual(installer.first_boot_properties("zh-CN"),
                              {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
-                              "persist.sys.timezone": "Asia/Shanghai"})
+                              "persist.sys.timezone": "Asia/Shanghai",
+                              "persist.waydroid.host_timezone": "Asia/Shanghai"})
             self.assertEqual(installer.first_boot_properties("zh-CN", software=True)["ro.hardware.egl"],
                              "swiftshader")
         locale = self.root / "locale.conf"
@@ -557,7 +558,8 @@ class InstallerTests(unittest.TestCase):
         config.read(self.config)
         self.assertEqual(dict(config["properties"]),
                          {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
-                          "persist.sys.timezone": "Asia/Shanghai"})
+                          "persist.sys.timezone": "Asia/Shanghai",
+                          "persist.waydroid.host_timezone": "Asia/Shanghai"})
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
     def test_real_decompressor_accepts_correct_image(self):
