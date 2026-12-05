@@ -141,7 +141,8 @@ function validate(method, params) {
   if (JSON.stringify(params).length > 16000) throw new Error("请求过长");
   if (
     ["launch", "remove"].includes(method) &&
-    (typeof params.package !== "string" ||
+    (Object.keys(params).some((key) => key !== "package") ||
+      typeof params.package !== "string" ||
       !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(params.package))
   )
     throw new Error("无效的 Android 包名");

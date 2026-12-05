@@ -1,5 +1,9 @@
 """A small, validated settings surface shared by the desktop shells."""
 
+import json
+import os
+from pathlib import Path
+
 from .installer import HOST_TIME_ZONE, TIME_ZONE, host_time_zone
 from .runtime import user_command
 
@@ -15,6 +19,58 @@ PROPERTIES = {
 SWITCHES = ("seamless", "cursor")
 # The image applies the time zone within a minute; the others need a restart.
 LIVE = ("timezone",)
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "waydroid-desktop"
+# Settings saved during the running Android start that it has not applied: the
+# start (init's start time) and the values of the restart-only settings it
+# started with.
+RESTART_FILE = STATE_DIR / "restart.json"
+
+
+def android_start():
+    """Identifies the running Android start: init sets ro.boottime.init once
+    per container start."""
+    return user_command(["prop", "get", "ro.boottime.init"]).strip()
+
+
+def clear_restart():
+    try:
+        RESTART_FILE.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def started_values(start):
+    """The restart-only values the Android start `start` uses, recorded when
+    a setting first changed during it; None when nothing waits for a restart
+    (a record of another start is removed)."""
+    try:
+        record = json.loads(RESTART_FILE.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        record = None
+    values = record.get("values") if isinstance(record, dict) else None
+    if not isinstance(values, dict) or record.get("start") != start:
+        clear_restart()
+        return None
+    return values
+
+
+def restart_pending(state):
+    """Whether saved settings wait for Android to restart. A stopped session
+    applies them at its next start. A paused Android is not asked (a frozen
+    container blocks property reads) and keeps the record; one still booting
+    reports nothing yet."""
+    if not RESTART_FILE.exists():
+        return False
+    if state.get("session") != "RUNNING":
+        clear_restart()
+        return False
+    if state.get("container") == "FROZEN":
+        return True
+    if not state.get("boot"):
+        return False
+    return started_values(android_start()) is not None
 
 
 def read_raw():
@@ -84,6 +140,15 @@ def _stored(key, raw):
 def apply(values):
     desired = validate(values)
     previous = read_raw()
+    try:
+        start = android_start()
+    except Exception:
+        start = ""
+    # What the running Android uses: the values when a restart-only setting
+    # first changed during this start, else the current ones.
+    started = started_values(start) if start else None
+    if started is None:
+        started = {key: _stored(key, previous[key]) for key in PROPERTIES if key not in LIVE}
     changed = []
     try:
         for key, value in desired.items():
@@ -108,8 +173,14 @@ def apply(values):
                 failed.append(key)
         suffix = "；未能恢复：" + ", ".join(failed) if failed else "；已恢复原设置"
         raise RuntimeError(str(exc) + suffix) from exc
-    return {"values": read(), "changed": bool(changed),
-            "restart_required": any(key not in LIVE for key in changed)}
+    waiting = [key for key, value in started.items() if desired[key] != value]
+    if start and waiting:
+        STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        RESTART_FILE.write_text(json.dumps({"start": start, "values": started}))
+    elif start:
+        clear_restart()
+    # Changing a setting back to what Android started with needs no restart.
+    return {"values": read(), "changed": bool(changed), "restart_required": bool(waiting)}
 
 
 _followed = None

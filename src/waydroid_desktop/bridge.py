@@ -82,6 +82,10 @@ class Service:
                 self.log("Android 时区跟随主机：" + zone)
         except Exception as exc:
             self.log("未能让 Android 时区跟随主机：" + str(exc)[:300])
+        try:
+            state["restart_pending"] = settings.restart_pending(state)
+        except Exception:
+            state["restart_pending"] = False
         state["initialized"] = doctor.is_initialized()
         return {"state": state, "report": self.report, "version": __version__,
                 "release": release_summary(),
@@ -142,6 +146,8 @@ class Service:
 
     def stop(self):
         self.session.stop()
+        # The next start applies every saved setting.
+        settings.clear_restart()
 
     def open_app(self, package):
         """Opens an application in its own desktop window (in full-desktop
@@ -214,8 +220,18 @@ class Service:
             if not isinstance(package, str) or not PACKAGE.fullmatch(package):
                 raise ValueError("无效的 Android 包名")
             if method == "launch":
+                # restart comes from the main process, which asks first while
+                # saved window settings wait for the next Android start.
+                restart = params.get("restart", False)
+                if type(restart) is not bool or not set(params) <= {"package", "restart"}:
+                    raise ValueError("无效的启动参数")
                 if state.get("provisioned") is False:
                     raise RuntimeError("请先在 Android 桌面中完成开机向导，完成前 Android 不会打开应用")
+                if restart:
+                    self.log("重启 Android 以应用窗口设置")
+                    if state.get("container") == "FROZEN":
+                        runtime.unfreeze()
+                    self.stop()
                 self.open_app(package)
                 return {"message": "已发送启动请求"}
             installed = {a["package"] for a in runtime.applications()}

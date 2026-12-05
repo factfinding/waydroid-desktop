@@ -158,3 +158,13 @@ test("the renderer never names the folder of downloaded images", () => {
   ])
     assert.throws(() => validate("install", params), /无效的安装参数/);
 });
+
+test("only the main process asks for a restart before a launch", () => {
+  assert.throws(() =>
+    validate("launch", { package: "org.lineageos.jelly", restart: true }),
+  );
+  assert.throws(() =>
+    validate("remove", { package: "org.lineageos.jelly", restart: true }),
+  );
+  assert.doesNotThrow(() => validate("launch", { package: "org.lineageos.jelly" }));
+});

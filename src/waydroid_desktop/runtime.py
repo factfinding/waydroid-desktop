@@ -115,6 +115,14 @@ def user_command(args, timeout=30, env=None):
     return text
 
 
+def unfreeze():
+    """Resumes a paused Android as Waydroid's app launch does: through the
+    container manager on the system bus, which a desktop user may call."""
+    import dbus
+    manager = dbus.SystemBus().get_object("id.waydro.Container", "/ContainerManager")
+    dbus.Interface(manager, "id.waydro.ContainerManager").Unfreeze(timeout=60)
+
+
 class Session:
     def __init__(self):
         self.weston = None

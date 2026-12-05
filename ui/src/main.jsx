@@ -174,7 +174,6 @@ function Desktop() {
   const [software, setSoftware] = useState(false);
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);
-  const [restartRequired, setRestartRequired] = useState(false);
   const [logs, setLogs] = useState("");
   // Translation status (AOT, JIT, FP) with the per-app Waydroid settings; read
   // through the status helper while the app center or the settings show it.
@@ -194,6 +193,8 @@ function Desktop() {
   // timeout passes. Opening an application or the Android desktop resumes it,
   // so the applications listed before the pause stay listed.
   const paused = state.container === "FROZEN";
+  // Window settings saved during this Android start, applied at the next.
+  const restartPending = state.restart_pending === true;
   // The setup wizard runs in the Android desktop. Until it finishes, Android
   // opens no application.
   const unprovisioned = boot && state.provisioned === false;
@@ -412,7 +413,6 @@ function Desktop() {
       const result = await api.saveSettings(draft);
       setSaved(result.values);
       setDraft(result.values);
-      if (result.restart_required) setRestartRequired(true);
       return {
         message: result.restart_required
           ? "设置已保存，重启 Android 后完整生效"
@@ -426,7 +426,6 @@ function Desktop() {
     await job("重启 Android", async () => {
       await api.stop();
       await api.start();
-      setRestartRequired(false);
     });
   }
   const openSettings = () =>
@@ -583,6 +582,20 @@ function Desktop() {
                 </small>
               </span>
               {progress && <progress max="1" value={progress.value} />}
+            </div>
+          )}
+          {restartPending && !busy && (
+            <div className="message task" role="status">
+              <RefreshCw size={18} />
+              <span>
+                窗口和显示设置已更改，重启 Android 后生效
+                <small>
+                  重启会关闭打开的 Android 应用，请先保存应用内的工作。
+                </small>
+              </span>
+              <Button disabled={Boolean(busy)} onClick={restart}>
+                重启 Android
+              </Button>
             </div>
           )}
 
@@ -1147,18 +1160,6 @@ function Desktop() {
                   </div>
                 </fieldset>
               </section>
-              {restartRequired && (
-                <div className="message task">
-                  <RefreshCw size={18} />
-                  <span>
-                    显示设置已保存。重启会关闭当前 Android
-                    应用，请先保存应用内的工作。
-                  </span>
-                  <Button disabled={Boolean(busy)} onClick={restart}>
-                    重启 Android
-                  </Button>
-                </div>
-              )}
               {boot ? (
                 <TranslationSettings
                   status={translation}

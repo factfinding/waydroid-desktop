@@ -74,6 +74,48 @@ class SettingsTests(unittest.TestCase):
             return ""
         return props, command
 
+    def restart_state(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "waydroid-desktop"
+        return patch.multiple(settings, STATE_DIR=path, RESTART_FILE=path / "restart.json")
+
+    RUNNING = {"session": "RUNNING", "container": "RUNNING", "boot": True}
+
+    def test_a_window_setting_waits_for_the_next_android_start(self):
+        props, command = self.fake_props(seamless="false", cursor="false")
+        props["ro.boottime.init"] = "1000"
+        with self.restart_state(), patch.object(settings, "user_command", side_effect=command), \
+                patch.object(settings, "host_time_zone", return_value="Asia/Shanghai"):
+            self.assertFalse(settings.restart_pending(self.RUNNING))
+            result = settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=False))
+            self.assertTrue(result["restart_required"])
+            self.assertTrue(settings.restart_pending(self.RUNNING))
+            # A time zone change on top applies at once; the window mode still waits.
+            result = settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=True))
+            self.assertTrue(result["restart_required"])
+            # Back to what this Android start uses: nothing waits.
+            result = settings.apply(dict(seamless=False, cursor=False, width=0, height=0, timezone=True))
+            self.assertFalse(result["restart_required"])
+            self.assertFalse(settings.restart_pending(self.RUNNING))
+            settings.apply(dict(seamless=True, cursor=False, width=0, height=0, timezone=True))
+            # A paused Android is not asked and keeps waiting.
+            self.assertTrue(settings.restart_pending({"session": "RUNNING", "container": "FROZEN", "boot": None}))
+            # Another Android start has applied it.
+            props["ro.boottime.init"] = "2000"
+            self.assertFalse(settings.restart_pending(self.RUNNING))
+            self.assertFalse(settings.RESTART_FILE.exists())
+
+    def test_a_stopped_session_applies_saved_settings_at_its_next_start(self):
+        props, command = self.fake_props(seamless="true", cursor="false")
+        props["ro.boottime.init"] = "1000"
+        with self.restart_state(), patch.object(settings, "user_command", side_effect=command), \
+                patch.object(settings, "host_time_zone", return_value=None):
+            settings.apply(dict(seamless=False, cursor=False, width=0, height=0, timezone=False))
+            self.assertTrue(settings.RESTART_FILE.exists())
+            self.assertFalse(settings.restart_pending({"session": "STOPPED", "container": "STOPPED"}))
+            self.assertFalse(settings.RESTART_FILE.exists())
+
     def test_following_the_host_time_zone_stores_the_zone_and_needs_no_restart(self):
         props, command = self.fake_props(seamless="false", cursor="false")
         with patch.object(settings, "user_command", side_effect=command), \
@@ -158,6 +200,35 @@ class BridgeTests(unittest.TestCase):
         with patch.object(bridge.runtime, "status", return_value=self.PAUSED), patch.object(self.service.session, "open_app") as open_app:
             self.service.dispatch("launch", {"package": "com.android.settings"})
             open_app.assert_called_once_with("com.android.settings")
+
+    def test_restart_and_open_resumes_a_paused_android_first(self):
+        calls = []
+        with patch.object(bridge.runtime, "status", return_value=self.PAUSED), \
+                patch.object(bridge.runtime, "unfreeze", side_effect=lambda: calls.append("unfreeze")), \
+                patch.object(self.service.session, "stop", side_effect=lambda: calls.append("stop")), \
+                patch.object(bridge.settings, "clear_restart", side_effect=lambda: calls.append("clear")), \
+                patch.object(self.service, "open_app", side_effect=calls.append):
+            self.service.dispatch("launch", {"package": "org.lineageos.jelly", "restart": True})
+        self.assertEqual(calls, ["unfreeze", "stop", "clear", "org.lineageos.jelly"])
+
+    def test_launch_parameters_are_strict(self):
+        with patch.object(bridge.runtime, "status", return_value=self.PAUSED), \
+                patch.object(self.service, "open_app") as open_app:
+            for params in ({"package": "org.lineageos.jelly", "restart": "yes"},
+                           {"package": "org.lineageos.jelly", "window": 1}):
+                with self.assertRaises(ValueError):
+                    self.service.dispatch("launch", params)
+            open_app.assert_not_called()
+
+    def test_snapshot_reports_a_pending_restart(self):
+        running = {"session": "RUNNING", "container": "RUNNING", "boot": True, "ip": "-"}
+        with patch.object(bridge.runtime, "status", return_value=running), \
+                patch.object(bridge.settings, "follow_host_time_zone", return_value=None), \
+                patch.object(bridge.settings, "restart_pending", return_value=True), \
+                patch.object(bridge.doctor, "collect", return_value={"checks": []}), \
+                patch.object(bridge.doctor, "is_initialized", return_value=True), \
+                patch.object(bridge.doctor, "runtime_blockers", return_value=[]):
+            self.assertTrue(self.service.snapshot()["state"]["restart_pending"])
 
     def test_paused_android_does_not_remove_applications(self):
         with patch.object(bridge.runtime, "status", return_value=self.PAUSED), patch.object(bridge.runtime, "user_command") as command:

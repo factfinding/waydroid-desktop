@@ -149,6 +149,26 @@ else {
               path: selection.filePaths[0],
             });
           }
+          if (method === "launch") {
+            // Window settings saved during this Android start apply only after
+            // a restart: an application opened before it may get no window.
+            const current = await backend.request("snapshot", {});
+            if (current?.state?.restart_pending) {
+              const answer = await dialog.showMessageBox(window, {
+                type: "question",
+                message: "先重启 Android 再打开？",
+                detail:
+                  "窗口和显示设置的更改要重启 Android 后才生效，不重启时这个应用可能不会出现在新窗口中。\n重启会关闭打开的 Android 应用，请先保存应用内的工作。",
+                buttons: ["取消", "直接打开", "重启并打开"],
+                defaultId: 2,
+                cancelId: 0,
+                noLink: true,
+              });
+              if (answer.response === 0) return { canceled: true };
+              if (answer.response === 2)
+                return await backend.request("launch", { ...params, restart: true });
+            }
+          }
           if (method === "remove") {
             const answer = await dialog.showMessageBox(window, {
               type: "warning",
