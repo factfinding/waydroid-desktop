@@ -3,6 +3,17 @@
 from dataclasses import dataclass
 
 
+def apt_commands(packages, runtime_package):
+    """Installs what is missing. --no-upgrade leaves packages that are already
+    installed at their versions: without it apt upgrades every named package
+    with a newer candidate (and whatever that pulls in, such as systemd for a
+    new dbus), which an Android install has no reason to do. A package that is
+    newly installed still gets the dependency versions it needs."""
+    return (["apt-get", "update"],
+            ["apt-get", "install", "-y", "--no-install-recommends", "--no-upgrade",
+             *packages, str(runtime_package)])
+
+
 @dataclass(frozen=True)
 class Debian:
     id: str = "debian"
@@ -18,8 +29,7 @@ class Debian:
     )
 
     def dependency_commands(self, runtime_package):
-        return (["apt-get", "update"],
-                ["apt-get", "install", "-y", "--no-install-recommends", *self.packages, str(runtime_package)])
+        return apt_commands(self.packages, runtime_package)
 
     def post_install_commands(self):
         return ()
@@ -43,8 +53,7 @@ class Aosc:
     )
 
     def dependency_commands(self, runtime_package):
-        return (["apt-get", "update"],
-                ["apt-get", "install", "-y", "--no-install-recommends", *self.packages, str(runtime_package)])
+        return apt_commands(self.packages, runtime_package)
 
     def post_install_commands(self):
         # A newer repository `waydroid` (without the LoongArch patches) must not

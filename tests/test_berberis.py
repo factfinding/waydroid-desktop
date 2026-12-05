@@ -223,7 +223,19 @@ class AoscTests(unittest.TestCase):
         self.assertNotIn("python3-gbinder", adapter.packages)
         commands = adapter.dependency_commands(Path("/usr/share/waydroid-desktop/waydroid-runtime-aosc.deb"))
         self.assertEqual(commands[-1][:2], ["apt-get", "install"])
+        self.assertIn("--no-upgrade", commands[-1])
         self.assertEqual(adapter.post_install_commands(), (["apt-mark", "hold", "waydroid"],))
+
+    def test_installed_packages_are_not_upgraded(self):
+        for adapter in distributions.ADAPTERS.values():
+            runtime = Path("/usr/share/waydroid-desktop") / adapter.runtime
+            update, install = adapter.dependency_commands(runtime)
+            self.assertEqual(update, ["apt-get", "update"])
+            self.assertEqual(install[:2], ["apt-get", "install"])
+            self.assertIn("--no-upgrade", install)
+            self.assertNotIn("--only-upgrade", install)
+            self.assertEqual(install[-1], str(runtime))
+            self.assertEqual(install[-1 - len(adapter.packages):-1], list(adapter.packages))
 
     def test_16k_aosc_kernel_points_to_the_4k_flavour(self):
         facts = self.aosc()
