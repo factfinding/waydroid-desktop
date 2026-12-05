@@ -155,10 +155,11 @@ class RuntimeTests(unittest.TestCase):
             self.assertIsNone(result["boot"])
             run.assert_called_once_with(["waydroid", "status"])
 
-    def booted_status(self, provisioned):
+    def booted_status(self, provisioned, wizard=""):
         answers = {("waydroid", "status"): "Session: RUNNING\nContainer: RUNNING\nIP address: 192.168.240.2",
                    ("waydroid", "prop", "get", "sys.boot_completed"): "1",
-                   ("waydroid", "prop", "get", "persist.sys.device_provisioned"): provisioned}
+                   ("waydroid", "prop", "get", "persist.sys.device_provisioned"): provisioned,
+                   ("waydroid", "prop", "get", "ro.setupwizard.mode"): wizard}
         with patch.object(runtime.shutil, "which", return_value="/usr/bin/waydroid"), patch.object(Path, "exists", return_value=True), \
                 patch.object(runtime, "command", side_effect=lambda args: (0, answers[tuple(args)])) as run:
             return runtime.status(), run
@@ -174,6 +175,14 @@ class RuntimeTests(unittest.TestCase):
             result, run = self.booted_status("")
             self.assertIs(result["provisioned"], True)
             self.assertNotIn(call(["waydroid", "prop", "get", "persist.sys.device_provisioned"]), run.call_args_list)
+
+    def test_skipped_setup_wizard_needs_nothing_finished(self):
+        # A new install skips the wizard; ActivityManager can set the
+        # provisioned property minutes later on a slow first boot.
+        with patch.object(runtime, "_provisioned", False):
+            self.assertIs(self.booted_status("", "DISABLED")[0]["provisioned"], True)
+        with patch.object(runtime, "_provisioned", False):
+            self.assertIs(self.booted_status("", "")[0]["provisioned"], False)
 
     def test_stopped_session_has_unknown_container_not_running(self):
         self.assertEqual(runtime.parse_status("Session: STOPPED")["container"], "UNKNOWN")

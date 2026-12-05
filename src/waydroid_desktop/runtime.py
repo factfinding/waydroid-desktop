@@ -45,13 +45,19 @@ _provisioned = False
 
 
 def provisioned():
-    """Whether Android's setup wizard has finished. ActivityManager sets the
-    property once Settings.Global.DEVICE_PROVISIONED is set; until then
-    Android opens no application. It stays set, so only a yes is cached."""
+    """Whether Android's setup wizard has finished, or never waits for the
+    user. ActivityManager sets the property once
+    Settings.Global.DEVICE_PROVISIONED is set; until then Android opens no
+    application. It does so on system_server's main thread, which a slow
+    first boot can keep busy for minutes after the wizard skipped itself
+    (ro.setupwizard.mode=DISABLED, new installs). Both stay set, so only a
+    yes is cached."""
     global _provisioned
-    if not _provisioned:
-        code, value = command(["waydroid", "prop", "get", "persist.sys.device_provisioned"])
-        _provisioned = code == 0 and value.strip() == "1"
+    for prop, done in (("persist.sys.device_provisioned", "1"), ("ro.setupwizard.mode", "DISABLED")):
+        if _provisioned:
+            break
+        code, value = command(["waydroid", "prop", "get", prop])
+        _provisioned = code == 0 and value.strip() == done
     return _provisioned
 
 
