@@ -2,7 +2,7 @@
 
 LoongArch64 Android 桌面应用与安装器的开发预览。独立于 Android 源码集成仓库。
 使用 **Electron + React** 提供统一工作台，复用 Python 安装和运行后端；
-保留 GTK4/libadwaita 前端。项目暂用此名，尚未发布远程仓库。
+保留 GTK4/libadwaita 前端。项目暂用此名。
 
 当前范围：Debian（首先验证 forky/loong64）首次安装、环境检查、安装日志、
 用户会话启动/停止、真实 Android 启动状态、应用图标/搜索/启动、APK 提交安装、
@@ -22,8 +22,7 @@ Android 的时区跟随宿主（`persist.waydroid.host_timezone`，配套镜像�
 “设置 → 密码和账号”中登录，备份和位置也在 Android 设置里。已有的安装保持原配置，
 可在设置页打开“跟随主机时区”。
 Helper 的按键映射和共享目录尚未迁移；按应用的窗口大小、GPU 标识和触屏兼容已在应用中心。初版没有多实例、CPU/内存配额或在线更新。
-当前配套镜像的卸载接口在 VM 返回 Binder 错误；前端会报告失败，成功卸载路径待
-Android 侧修复后验证。Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
+Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
 SurfaceView 画面及鼠标/键盘输入，需配套本轮 Android 修复；不是所有应用的兼容保证。
 AOSC OS（loongarch64）安装适配见下文“AOSC OS”；Arch 尚未开放，不能据此宣称跨发行版验证完成。
 应用中心的每个应用都有“应用设置”（翻译、窗口大小、GPU 标识、触屏兼容），全局的翻译设置在“设置”页，见下文。
