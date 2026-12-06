@@ -4,7 +4,7 @@
 KVM、4 vCPU、6 GiB 内存、KDE Plasma Wayland、未启用 Virtio GPU 3D。
 这不是面向所有发行版的兼容性声明。
 
-## 0.9.2 X11 兼容窗口、暂停、开机向导与时区（2026-12-04—05）
+## 0.9.2 X11 兼容窗口、暂停、开机向导、时区与实机安装（2026-12-04—06）
 
 在干净的 `aosc-desktop-test`（AOSC OS、KVM、Plasma X11 会话、软件渲染）里安装
 v0.3.0 镜像和本版本：
@@ -70,6 +70,31 @@ v0.3.0 镜像和本版本：
 system_server 不变，Watchdog 记录 `Not running for 371555 ms, not counted`，没有新的 ANR。
 已有安装不写 `persist.waydroid.host_timezone`，“跟随主机时区”保持关闭；这台虚拟机没有
 `/etc/localtime`，打开开关保存时提示“无法确定主机时区”，属性不变。
+
+12 月 5 日至 6 日在测试主机上（AOSC OS、Plasma Wayland、AMD Polaris 10 GPU、4 KiB 页面
+内核）先把原有安装移到一旁（不删除），再从安装软件包开始全新安装，共三次：
+
+- 第一次：宿主有渲染节点时，Waydroid 把 `ro.hardware.gralloc` 设为 `gbm`，镜像里没有这个
+  gralloc，surfaceflinger 每次开机都中止。虚拟机用软件渲染，没有走到这条路径。安装程序
+  现在在存在 Waydroid 会使用的渲染节点时（NVIDIA 除外）写入 `minigbm_gbm_mesa`：开机 80
+  秒，radeonsi 渲染。
+- 第二次：打开“独立窗口”后没有重启 Android，从应用中心打开的应用已在 Android 里启动，
+  宿主却没有窗口，随后 Android 自行暂停（hwcomposer 只在启动时读取这个设置）。现在待
+  重启的状态一直显示，打开应用时询问“取消 / 直接打开 / 重启并打开”。同一次测试里应用
+  中心卸载任何应用都失败（`Failed with code: -3`），原因在镜像（lineage-sdk）；修正后
+  卸载测试应用 1 秒完成，没有更新过的预装应用立即提示不能卸载，较大的应用最多等待 60 秒。
+- 第三次：从文件管理器双击安装软件包，导入已下载的镜像，在 Android 里用浏览器和应用商店
+  安装应用。新数据的媒体音量是 5/15，听不到声音；新安装现在把默认媒体音量设为 15。原神
+  加载时 Android 因一分钟无操作息屏而被冻结；镜像改为默认不息屏，原神的 GPU 身份和复制
+  屏障也进了镜像（设置页的 GPU 身份同时用于 OpenGL ES 和 Vulkan，新增 Mali-G710 预设）。
+  短视频应用播放软件解码的视频时 Android 重启（YUV 缓冲区），Chrome 打不开网页
+  （app zygote），两处都在镜像里修正。
+
+每次重建的镜像都保留第三次安装的数据直接替换，最终为 system `e96dfa65`、vendor
+`73f95b6e`，配合 `161ed99`：开机 92 秒，崩溃缓冲区为空，Chrome 能打开网页。当晚先玩了原神
+秘境，然后播放短视频应用，同时运行金铲铲之战。测试边界：12 月 6 日 10:46 Android 重启过一次，
+当时 system_server 正因短视频应用的 ANR 转储停顿，hwcomposer 的 Wayland 线程中止，两者的
+关系没有证实，未继续追查。
 
 ## 0.9 删除内嵌页签，按应用的窗口大小（2026-12-01）
 
