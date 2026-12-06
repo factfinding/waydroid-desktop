@@ -214,8 +214,8 @@ export default function AppSettings({
             <div>
               <strong>GPU 标识</strong>
               <p>
-                应用读到的 GL 厂商和渲染器名称。有的游戏按名称选择渲染路径，换一个常见的移动 GPU 名称可能更稳定，
-                效果需要逐个应用试。只改名称，不改 Vulkan、扩展和实际的 GPU。
+                应用读到的 GPU 厂商和名称，OpenGL ES 和 Vulkan 报告同一个身份。有的游戏按名称选择渲染路径，
+                换一个常见的移动 GPU 名称可能更稳定，效果需要逐个应用试。只改身份，不改功能、扩展和实际的 GPU。
               </p>
             </div>
           </div>
@@ -236,11 +236,11 @@ export default function AppSettings({
           {gpuMode === "custom" && (
             <div className="gpu-custom">
               <label>
-                <span>厂商（GL_VENDOR）</span>
-                <input value={vendor} maxLength={82} onChange={(e) => setVendor(e.target.value)} placeholder="例如 Qualcomm" />
+                <span>厂商</span>
+                <input value={vendor} maxLength={82} onChange={(e) => setVendor(e.target.value)} placeholder="例如 ARM、Qualcomm" />
               </label>
               <label>
-                <span>渲染器（GL_RENDERER）</span>
+                <span>渲染器（Vulkan 设备名）</span>
                 <input value={renderer} maxLength={82} onChange={(e) => setRenderer(e.target.value)} placeholder="例如 Adreno (TM) 740" />
               </label>
               <Button
@@ -255,6 +255,11 @@ export default function AppSettings({
               </Button>
               {customError && (vendor || renderer) && <span className="field-error">{customError}</span>}
             </div>
+          )}
+          {gpuMode === "custom" && (
+            <p className="drawer-note">
+              厂商是 ARM 或 Qualcomm 时，Vulkan 也报告这家的厂商和驱动标识；其他厂商在 Vulkan 里只改设备名。
+            </p>
           )}
           {gpuUnavailable && <p className="drawer-note">{gpuUnavailable}</p>}
         </section>

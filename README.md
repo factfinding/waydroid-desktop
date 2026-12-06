@@ -134,8 +134,10 @@ python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
   9:20、9:16（手机），按屏幕八成范围内能放下的最大尺寸计算；或自定义“宽x高”（逻辑像素）。
   只在独立窗口模式下、应用新打开时生效。需要镜像的 WayDroidService 设置
   `waydroid.window_size_per_app=1`（lineage-sdk 的启动边界支持）。
-- 图形：GPU 标识（`persist.waydroid.gpu_identity.<包名>`）：默认规则、真实 GPU、Mali-G77、
-  Adreno 750 或自定义的 GL 厂商/渲染器名称。需要镜像支持 `ro.waydroid.gpu_identity_per_app=1`。
+- 图形：GPU 标识（`persist.waydroid.gpu_identity.<包名>`）：默认规则、真实 GPU、Mali-G710、
+  Mali-G77、Adreno 750 或自定义的厂商/渲染器名称。OpenGL ES 和 Vulkan 报告同一个身份：GL 的厂商和
+  渲染器，Vulkan 的设备名（厂商是 ARM 或 Qualcomm 时连同厂商和驱动标识，由 v0.3.0 镜像的 RADV 读取）。
+  需要镜像支持 `ro.waydroid.gpu_identity_per_app=1`。
 - 输入：触屏兼容（`persist.waydroid.fake_touch.<包名>`）：默认跟随旧的 `persist.waydroid.fake_touch`
   列表，或单独开、关。只转换鼠标输入；需要镜像支持 `ro.waydroid.fake_touch_per_app=1`。
 

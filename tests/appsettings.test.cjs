@@ -7,6 +7,8 @@ test("GPU identity values round-trip and custom names are validated", async () =
   );
   assert.deepEqual(gpuChoice(""), { mode: "", vendor: "", renderer: "" });
   assert.equal(gpuChoice("mali-g77").mode, "mali-g77");
+  assert.equal(gpuChoice("mali-g710").mode, "mali-g710");
+  assert.equal(gpuLabel("mali-g710"), "Mali-G710");
   assert.deepEqual(gpuChoice("custom:Qualcomm|Adreno (TM) 740"), {
     mode: "custom",
     vendor: "Qualcomm",

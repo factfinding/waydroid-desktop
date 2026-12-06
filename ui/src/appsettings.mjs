@@ -1,16 +1,23 @@
 // Pure helpers of the per-application settings (no React), shared by the app
 // center and its tests. The property contracts are in app_props.py.
 
-// persist.waydroid.gpu_identity.<package>: the GL vendor/renderer an app sees.
+// persist.waydroid.gpu_identity.<package>: the GPU an app sees, as the GL
+// vendor/renderer and as the Vulkan device (the image's RADV reads it too).
 export const GPU_CHOICES = [
-  ["", "默认规则", "使用 Mesa 现有的兼容规则（包括原神国服的配置）"],
-  ["native", "真实 GPU", "报告这台机器真实的 GPU 名称，其他驱动兼容设置照常生效"],
+  ["", "默认规则", "不单独设置，使用 Mesa 驱动自带的规则（目前与真实 GPU 相同）"],
+  ["native", "真实 GPU", "报告这台机器真实的 GPU，其他驱动兼容设置照常生效"],
+  ["mali-g710", "Mali-G710", "ARM / Mali-G710"],
   ["mali-g77", "Mali-G77", "ARM / Mali-G77MC9"],
   ["adreno-750", "Adreno 750", "Qualcomm / Adreno (TM) 750"],
-  ["custom", "自定义", "自己填写 GL 厂商和渲染器名称"],
+  ["custom", "自定义", "自己填写厂商和渲染器名称"],
 ];
 
-const GPU_NAMES = { native: "真实 GPU", "mali-g77": "Mali-G77", "adreno-750": "Adreno 750" };
+const GPU_NAMES = {
+  native: "真实 GPU",
+  "mali-g710": "Mali-G710",
+  "mali-g77": "Mali-G77",
+  "adreno-750": "Adreno 750",
+};
 
 // {mode, vendor, renderer} of a stored value; unknown values read as custom.
 export function gpuChoice(value) {

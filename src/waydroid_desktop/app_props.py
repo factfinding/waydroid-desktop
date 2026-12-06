@@ -1,4 +1,4 @@
-"""Per-application Waydroid settings: GL vendor/renderer, mouse-as-touch and
+"""Per-application Waydroid settings: the GPU identity, mouse-as-touch and
 the window size.
 
 They are independent persist properties per package, one byte or one short
@@ -8,8 +8,11 @@ application reads them when it next starts. The values follow the contracts
 of the paired image (the same as waydroid-helper's):
 
 - persist.waydroid.gpu_identity.<package>: empty (Mesa's compatibility rules),
-  native (the real GPU's strings), mali-g77, adreno-750, or
-  custom:<vendor>|<renderer>. Needs ro.waydroid.gpu_identity_per_app=1.
+  native (the real GPU's strings), mali-g710, mali-g77, adreno-750, or
+  custom:<vendor>|<renderer>. Mesa reports it as the GL vendor and renderer,
+  and the v0.3.0 images' RADV as the Vulkan device name, with ARM's or
+  Qualcomm's vendor and driver IDs for those vendors. Needs
+  ro.waydroid.gpu_identity_per_app=1.
 - persist.waydroid.fake_touch.<package>: empty (follow the legacy
   persist.waydroid.fake_touch list), 1 (mouse input becomes touch input) or 0.
   Needs ro.waydroid.fake_touch_per_app=1.
@@ -28,7 +31,7 @@ from .runtime import user_command
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 PREFIXES = {"gpu": "persist.waydroid.gpu_identity.", "touch": "persist.waydroid.fake_touch.",
             "window": "persist.waydroid.window_size."}
-GPU_PRESETS = ("", "native", "mali-g77", "adreno-750")
+GPU_PRESETS = ("", "native", "mali-g710", "mali-g77", "adreno-750")
 TOUCH_VALUES = ("", "0", "1")
 MAX_VALUE = 91  # Android PROP_VALUE_MAX less the terminator.
 PRINTABLE = re.compile(r"[\x20-\x7b\x7d\x7e]+")  # Printable ASCII without '|'.

@@ -9,7 +9,8 @@ from waydroid_desktop import app_props, berberis
 class AppPropsTests(unittest.TestCase):
     def test_values_follow_the_property_contracts(self):
         for kind, value in (("touch", ""), ("touch", "0"), ("touch", "1"), ("gpu", ""),
-                            ("gpu", "native"), ("gpu", "mali-g77"), ("gpu", "adreno-750"),
+                            ("gpu", "native"), ("gpu", "mali-g710"), ("gpu", "mali-g77"),
+                            ("gpu", "adreno-750"),
                             ("gpu", "custom:Qualcomm|Adreno (TM) 740"),
                             ("gpu", "custom:" + "a" * 41 + "|" + "b" * 42),
                             ("window", ""), ("window", "16:9"), ("window", "9:20"), ("window", "99:1"),
