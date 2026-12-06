@@ -347,8 +347,14 @@ def first_boot_properties(language=None, software=False):
     falls back to gralloc.default, whose buffers the GPU cannot import, and
     surfaceflinger aborts at every boot ("Failed to create a valid texture").
     The image's minigbm gralloc replaces it. Software rendering, chosen by the
-    user or by Waydroid when no render node fits, keeps its own gralloc."""
-    properties = {"ro.setupwizard.mode": "DISABLED"}
+    user or by Waydroid when no render node fits, keeps its own gralloc.
+
+    A new Android data directory starts its media volume at a third of the 15
+    steps, which Android's phone volume curve plays about 33 dB below full
+    scale: barely audible with the host at full volume. The host's mixer sets
+    the loudness, so media start at full volume. Android reads this default
+    only while it has no stored media volume."""
+    properties = {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15"}
     language = language or system_language()
     if language:
         properties["persist.sys.locale"] = language

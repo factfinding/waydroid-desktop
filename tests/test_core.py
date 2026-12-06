@@ -538,8 +538,8 @@ class InstallerTests(unittest.TestCase):
         with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"), \
                 patch.object(installer, "render_node", return_value=None):
             self.assertEqual(installer.first_boot_properties("zh-CN"),
-                             {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
-                              "persist.sys.timezone": "Asia/Shanghai",
+                             {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
+                              "persist.sys.locale": "zh-CN", "persist.sys.timezone": "Asia/Shanghai",
                               "persist.waydroid.host_timezone": "Asia/Shanghai"})
             self.assertEqual(installer.first_boot_properties("zh-CN", software=True)["ro.hardware.egl"],
                              "swiftshader")
@@ -549,7 +549,8 @@ class InstallerTests(unittest.TestCase):
                 patch.object(installer, "render_node", return_value=None), \
                 patch.object(installer, "LOCALE_FILES", (self.root / "missing", locale)):
             self.assertEqual(installer.first_boot_properties(),
-                             {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "en-GB"})
+                             {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
+                              "persist.sys.locale": "en-GB"})
 
     def test_gpu_first_boot_uses_the_gralloc_the_image_ships(self):
         with patch.object(installer, "host_time_zone", return_value=None), \
@@ -591,8 +592,8 @@ class InstallerTests(unittest.TestCase):
         config = configparser.ConfigParser()
         config.read(self.config)
         self.assertEqual(dict(config["properties"]),
-                         {"ro.setupwizard.mode": "DISABLED", "persist.sys.locale": "zh-CN",
-                          "persist.sys.timezone": "Asia/Shanghai",
+                         {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
+                          "persist.sys.locale": "zh-CN", "persist.sys.timezone": "Asia/Shanghai",
                           "persist.waydroid.host_timezone": "Asia/Shanghai"})
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
