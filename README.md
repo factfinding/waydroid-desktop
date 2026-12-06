@@ -221,10 +221,12 @@ Android 16 / LineageOS 23.2，2026-12-06 构建，包含 Google 服务。它已�
 息屏计时；跳过 Google 开机向导后，LineageOS 开机向导不再接管桌面、不再禁用状态栏；Android
 暂停（冻结）的时间不再计入 Watchdog 和应用无响应（ANR）超时，首次启动后暂停再恢复不会重启
 系统服务或弹出无响应对话框；Android 时区跟随宿主（`persist.waydroid.host_timezone`）；应用中心可以卸载应用（此前
-`waydroid app remove` 在 Android 16 上对所有应用失败），预装应用会立即报告不能卸载。另有真机测试后加入的两项：
+`waydroid app remove` 在 Android 16 上对所有应用失败），预装应用会立即报告不能卸载。另有真机测试后加入的三项：
 按应用的 GPU 标识同时用于 OpenGL ES 和 Vulkan（RADV 报告同一个设备名，ARM、Qualcomm 连同厂商和驱动标识），
 原神两个渠道在 Vulkan 下自带缓冲区拷贝屏障（此前需要手动启用的 Vulkan 层）；新数据默认不自动息屏（Android
-息屏后 Waydroid 会冻结它，默认一分钟无操作就会冻结游戏和视频）。旧版 v0.2.3 镜像不含这些组件，
+息屏后 Waydroid 会冻结它，默认一分钟无操作就会冻结游戏和视频）；软件解码的 YUV 视频（YV12、NV12）由
+Android 的 GPU 转成 RGBA 再交给宿主（此前播放这类视频会让 Android 重启，KWin 还会把三平面 YV12 画成红色）。
+旧版 v0.2.3 镜像不含这些组件，
 本软件不再把它作为配套镜像。
 清单固定压缩/原始镜像哈希；信任来源是管理员安装的本软件包，SHA-256 本身不是发布者签名。
 镜像原先验证环境为 AOSC；本项目的 Debian 测试记录另行记录，不扩大解释为所有环境兼容。

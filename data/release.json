@@ -8,15 +8,15 @@
   "images": {
     "system": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/system.img.zst",
-      "size": 993240749,
-      "sha256": "6ea60dabc3de4358773dbdb2d86e861586eab5df0e613c24ef2b0358a83ed53e",
-      "image_sha256": "5d1ff2fc2a42eb2c4e28300f27d2b31a4cbb25d3e5bea8f50ff24539c8f3747c"
+      "size": 993240752,
+      "sha256": "d13e15e7cc896e2259c762da6ce94d8a6fc4248fa35e2b2feb5a3355d58c8b72",
+      "image_sha256": "6cff4095c21d0d350c8d928a1ce4ae0fddaa53f52c6f729dd210fdda537851a4"
     },
     "vendor": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/vendor.img.zst",
-      "size": 64372899,
-      "sha256": "04ab86f9447bd1871657e94523274741f3bb563700ee503bdc7641af68881860",
-      "image_sha256": "fb8faa4a9b422f4757453ab7f9f41f84c5ae0a23bb7687c7138bb584748360c6"
+      "size": 64373612,
+      "sha256": "fa2d931a3bfda2b0b377d709b5cd792e9121726ab4fef4dabe10385d946b8509",
+      "image_sha256": "73f95b6e1539e6196cf24018075340cc8a4a0a4dbeb412a8ff563e072b5b4e59"
     }
   }
 }
