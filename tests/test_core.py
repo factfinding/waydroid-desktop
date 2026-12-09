@@ -11,6 +11,9 @@ from unittest.mock import ANY, Mock, call, patch
 
 from waydroid_desktop import doctor, installer, runtime
 
+# The kernel drivers that an image with Intel's iris and anv lists.
+INTEL_IMAGE = installer.IMAGE_GPU_DRIVERS + ("i915", "xe")
+
 
 def compatible():
     keys = ("NAMESPACES", "PID_NS", "NET_NS", "IPC_NS", "UTS_NS", "CGROUPS", "SECCOMP", "SECCOMP_FILTER")
@@ -536,21 +539,22 @@ class InstallerTests(unittest.TestCase):
 
     def test_first_boot_skips_the_setup_wizard_in_the_host_language_and_zone(self):
         with patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"), \
-                patch.object(installer, "render_node", return_value=None):
+                patch.object(installer, "render_node", return_value="/dev/dri/renderD128"):
             self.assertEqual(installer.first_boot_properties("zh-CN"),
                              {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
                               "persist.sys.locale": "zh-CN", "persist.sys.timezone": "Asia/Shanghai",
-                              "persist.waydroid.host_timezone": "Asia/Shanghai"})
+                              "persist.waydroid.host_timezone": "Asia/Shanghai",
+                              "ro.hardware.gralloc": "minigbm_gbm_mesa"})
             self.assertEqual(installer.first_boot_properties("zh-CN", software=True)["ro.hardware.egl"],
                              "swiftshader")
         locale = self.root / "locale.conf"
         locale.write_text('LANG="en_GB.UTF-8"\n')
         with patch.object(installer, "host_time_zone", return_value=None), \
-                patch.object(installer, "render_node", return_value=None), \
+                patch.object(installer, "render_node", return_value="/dev/dri/renderD128"), \
                 patch.object(installer, "LOCALE_FILES", (self.root / "missing", locale)):
             self.assertEqual(installer.first_boot_properties(),
                              {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
-                              "persist.sys.locale": "en-GB"})
+                              "persist.sys.locale": "en-GB", "ro.hardware.gralloc": "minigbm_gbm_mesa"})
 
     def test_gpu_first_boot_uses_the_gralloc_the_image_ships(self):
         with patch.object(installer, "host_time_zone", return_value=None), \
@@ -560,33 +564,105 @@ class InstallerTests(unittest.TestCase):
             software = installer.first_boot_properties("zh-CN", software=True)
             self.assertEqual(software["ro.hardware.gralloc"], "default")
             self.assertEqual(software["ro.hardware.egl"], "swiftshader")
+        # Without a GPU the image drives, software rendering is asked for even
+        # where Waydroid would take a render node.
         with patch.object(installer, "host_time_zone", return_value=None), \
                 patch.object(installer, "render_node", return_value=None):
-            self.assertNotIn("ro.hardware.gralloc", installer.first_boot_properties("zh-CN"))
+            properties = installer.first_boot_properties("zh-CN")
+            self.assertEqual(properties["ro.hardware.gralloc"], "default")
+            self.assertEqual(properties["ro.hardware.egl"], "swiftshader")
 
-    def test_render_node_is_the_one_waydroid_takes(self):
+    def gpus(self):
         dri, drm = self.root / "dev/dri", self.root / "sys/class/drm"
         dri.mkdir(parents=True)
 
-        def node(name, driver=None):
+        def node(name, driver=None, card=None, connected=None):
             (dri / name).touch()
             if driver is not None:
                 (drm / name / "device").mkdir(parents=True)
                 (drm / name / "device/uevent").write_text(f"DRIVER={driver}\nPCI_ID=1002:67DF\n")
+            if card is not None:
+                (drm / name / "device/drm" / card).mkdir(parents=True)
+                for output, status in (("DP-1", "disconnected"), ("HDMI-A-1", connected)):
+                    if status is not None:
+                        (drm / f"{card}-{output}").mkdir(parents=True)
+                        (drm / f"{card}-{output}/status").write_text(status + "\n")
 
-        with patch.object(installer, "DEV_DRI", dri), patch.object(installer, "SYS_DRM", drm):
-            self.assertIsNone(installer.render_node())
-            node("renderD128", "nvidia")
-            self.assertIsNone(installer.render_node())
-            node("renderD129", "amdgpu")
-            self.assertEqual(installer.render_node(), str(dri / "renderD129"))
-            node("renderD127")
-            self.assertEqual(installer.render_node(), str(dri / "renderD127"))
+        for target, value in (("DEV_DRI", dri), ("SYS_DRM", drm)):
+            patcher = patch.object(installer, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return dri, node
+
+    def test_render_node_takes_a_gpu_the_image_drives(self):
+        dri, node = self.gpus()
+        self.assertIsNone(installer.render_node())
+        node("renderD128", "nvidia")
+        self.assertIsNone(installer.render_node())
+        self.assertIsNone(installer.waydroid_node())
+        # Waydroid takes these, and Android's composer then finds no driver.
+        node("renderD127")
+        node("renderD126", "nouveau")
+        self.assertIsNone(installer.render_node())
+        self.assertEqual(installer.waydroid_node(), str(dri / "renderD126"))
+        node("renderD129", "amdgpu")
+        self.assertEqual(installer.render_node(), str(dri / "renderD129"))
+
+    def test_render_node_prefers_the_gpu_with_a_display(self):
+        # An Intel DG1 (xe) drives the only display, an AMD card is headless.
+        dri, node = self.gpus()
+        node("renderD128", "amdgpu", card="card0")
+        node("renderD129", "xe", card="card1", connected="connected")
+        self.assertEqual(installer.render_node(INTEL_IMAGE), str(dri / "renderD129"))
+        self.assertEqual(installer.waydroid_node(), str(dri / "renderD128"))
+        self.assertEqual(installer.first_boot_config(drivers=INTEL_IMAGE)["waydroid"],
+                         {"drm_device": str(dri / "renderD129")})
+        self.assertNotIn("waydroid", installer.first_boot_config(software=True, drivers=INTEL_IMAGE))
+        self.assertEqual(installer.gpu_message(drivers=INTEL_IMAGE),
+                         f"图形：Android 使用 {dri / 'renderD129'}（xe）")
+        # An image without Intel drivers renders on the AMD card.
+        self.assertEqual(installer.render_node(), str(dri / "renderD128"))
+        self.assertNotIn("waydroid", installer.first_boot_config())
+        self.assertIn("画面要跨 GPU 交给桌面", installer.gpu_message())
+
+    def test_render_node_order_is_kept_where_waydroid_agrees(self):
+        dri, node = self.gpus()
+        node("renderD128", "xe", card="card0", connected="connected")
+        node("renderD129", "amdgpu", card="card1")
+        self.assertEqual(installer.render_node(INTEL_IMAGE), str(dri / "renderD128"))
+        self.assertNotIn("waydroid", installer.first_boot_config(drivers=INTEL_IMAGE))
+
+    def test_gpu_message_names_unsupported_and_cross_gpu_rendering(self):
+        dri, node = self.gpus()
+        self.assertEqual(installer.gpu_message(), "图形：未找到 GPU，使用软件渲染")
+        self.assertEqual(installer.gpu_message(software=True), "图形：按选择使用软件渲染")
+        node("renderD128", "nouveau", card="card0", connected="connected")
+        self.assertEqual(installer.gpu_message(),
+                         "图形：镜像不含这台电脑 GPU 的驱动（nouveau），使用软件渲染；"
+                         "镜像支持的内核驱动：amdgpu、radeon、virtio_gpu、vmwgfx")
+        self.assertNotIn("waydroid", installer.first_boot_config())
+        node("renderD129", "amdgpu", card="card1")
+        self.assertEqual(installer.render_node(), str(dri / "renderD129"))
+        self.assertIn("画面要跨 GPU 交给桌面", installer.gpu_message())
+
+    def test_manifest_lists_the_gpu_drivers_of_its_images(self):
+        self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(self.manifest)),
+                         installer.IMAGE_GPU_DRIVERS)
+        self.manifest["gpu_drivers"] = list(INTEL_IMAGE)
+        self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(self.manifest)), INTEL_IMAGE)
+        for drivers in ("amdgpu", ["amdgpu", "../xe"], [1]):
+            self.manifest["gpu_drivers"] = drivers
+            with self.assertRaises(ValueError):
+                installer.validate_manifest(self.manifest)
+        shipped = json.loads((Path(__file__).parents[1] / "data/release.json").read_text())
+        self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(shipped)),
+                         installer.IMAGE_GPU_DRIVERS)
 
     def test_first_boot_config_is_read_by_waydroid_init(self):
         import configparser
         with patch.object(installer, "trusted_path"), \
-                patch.object(installer, "render_node", return_value=None), \
+                patch.object(installer, "render_node", return_value="/dev/dri/renderD129"), \
+                patch.object(installer, "waydroid_node", return_value="/dev/dri/renderD128"), \
                 patch.object(installer, "host_time_zone", return_value="Asia/Shanghai"):
             installer.write_first_boot_config("zh-CN", software=False)
         config = configparser.ConfigParser()
@@ -594,7 +670,10 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(dict(config["properties"]),
                          {"ro.setupwizard.mode": "DISABLED", "ro.config.media_vol_default": "15",
                           "persist.sys.locale": "zh-CN", "persist.sys.timezone": "Asia/Shanghai",
-                          "persist.waydroid.host_timezone": "Asia/Shanghai"})
+                          "persist.waydroid.host_timezone": "Asia/Shanghai",
+                          "ro.hardware.gralloc": "minigbm_gbm_mesa"})
+        # tools/helpers/gpu.py reads cfg["waydroid"].get("drm_device").
+        self.assertEqual(dict(config["waydroid"]), {"drm_device": "/dev/dri/renderD129"})
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd needed for decompression integration check")
     def test_real_decompressor_accepts_correct_image(self):

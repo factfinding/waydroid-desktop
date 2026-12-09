@@ -61,7 +61,16 @@ def validate_manifest(manifest):
                 raise ValueError("无效的镜像 SHA-256")
         if not isinstance(item.get("size"), int) or not 0 < item["size"] <= 8 * 1024**3:
             raise ValueError("无效的压缩镜像大小")
+    drivers = manifest.get("gpu_drivers", list(IMAGE_GPU_DRIVERS))
+    if not isinstance(drivers, list) or not all(
+            isinstance(driver, str) and KERNEL_DRIVER.fullmatch(driver) for driver in drivers):
+        raise ValueError("无效的镜像 GPU 驱动列表")
     return manifest
+
+
+def image_gpu_drivers(manifest):
+    """The kernel drivers of the GPUs that the manifest's image pair drives."""
+    return tuple(manifest.get("gpu_drivers", IMAGE_GPU_DRIVERS))
 
 
 def emit(event, message, **fields):
@@ -309,30 +318,86 @@ DEV_DRI = Path("/dev/dri")
 SYS_DRM = Path("/sys/class/drm")
 # Kernel drivers whose render nodes Waydroid skips (tools/helpers/gpu.py).
 WAYDROID_UNSUPPORTED_DRIVERS = ("nvidia",)
+# Kernel drivers of the GPUs that the image's Mesa drives, as release.json
+# lists them in "gpu_drivers". Waydroid also takes any other render node;
+# Android's composer then finds no driver for it, exits, and Android restarts
+# every few seconds. Images up to v0.3.0 do not list theirs: radeonsi and RADV
+# (amdgpu, radeon), virgl and svga. Later images add iris and anv (i915, xe).
+IMAGE_GPU_DRIVERS = ("amdgpu", "radeon", "virtio_gpu", "vmwgfx")
+KERNEL_DRIVER = re.compile(r"[a-z0-9_]+")
 # The only hardware gralloc in the image. Waydroid's own GPU choice, "gbm", is
 # a gralloc module the image does not ship.
 HARDWARE_GRALLOC = "minigbm_gbm_mesa"
 
 
-def render_node():
-    """The render node waydroid init takes for its GPU path, found as its
-    getDriNode() does without a configured drm_device: the first
-    /dev/dri/renderD* whose kernel driver it supports. None: Waydroid renders
-    in software."""
+def kernel_driver(name):
+    """The kernel driver of a DRM device such as renderD128; "" if unknown."""
+    try:
+        for line in (SYS_DRM / name / "device/uevent").read_text().splitlines():
+            if line.startswith("DRIVER="):
+                return line[len("DRIVER="):]
+    except OSError:
+        pass
+    return ""
+
+
+def drives_display(name):
+    """Whether the GPU of a DRM device such as renderD128 has a connected
+    output (cardN-HDMI-A-1 and so on)."""
+    for card in (SYS_DRM / name / "device/drm").glob("card*"):
+        for status in SYS_DRM.glob(f"{card.name}-*/status"):
+            try:
+                if status.read_text().strip() == "connected":
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def waydroid_node():
+    """The render node Waydroid's getDriNode() takes without a configured
+    drm_device: the first /dev/dri/renderD* whose driver is not nvidia."""
     for node in sorted(DEV_DRI.glob("renderD*")):
-        driver = ""
-        try:
-            for line in (SYS_DRM / node.name / "device/uevent").read_text().splitlines():
-                if line.startswith("DRIVER="):
-                    driver = line[len("DRIVER="):]
-        except OSError:
-            pass
-        if driver not in WAYDROID_UNSUPPORTED_DRIVERS:
+        if kernel_driver(node.name) not in WAYDROID_UNSUPPORTED_DRIVERS:
             return str(node)
     return None
 
 
-def first_boot_properties(language=None, software=False):
+def render_node(drivers=IMAGE_GPU_DRIVERS):
+    """The render node Android renders on. None: software rendering.
+
+    Only GPUs whose kernel driver is in drivers, those the image's Mesa
+    drives, qualify. Of those, a GPU with a connected display comes first: the
+    compositor runs there, and buffers rendered on another GPU must be
+    imported across GPUs, which compositors can refuse (KWin closed the
+    connection) or which can hang the display GPU (xe on an Intel DG1 with an
+    AMD render GPU). Without such a GPU the first one that qualifies renders
+    anyway."""
+    nodes = [node for node in sorted(DEV_DRI.glob("renderD*"))
+             if kernel_driver(node.name) in drivers]
+    shown = [node for node in nodes if drives_display(node.name)]
+    return str((shown or nodes)[0]) if nodes else None
+
+
+def gpu_message(software=False, drivers=IMAGE_GPU_DRIVERS):
+    """The install log line that says where Android renders, and why."""
+    if software:
+        return "图形：按选择使用软件渲染"
+    node = render_node(drivers)
+    if node is None:
+        others = sorted({kernel_driver(path.name) or "未知驱动" for path in DEV_DRI.glob("renderD*")})
+        if not others:
+            return "图形：未找到 GPU，使用软件渲染"
+        return (f"图形：镜像不含这台电脑 GPU 的驱动（{'、'.join(others)}），使用软件渲染；"
+                f"镜像支持的内核驱动：{'、'.join(drivers)}")
+    name = Path(node).name
+    message = f"图形：Android 使用 {node}（{kernel_driver(name)}）"
+    if not drives_display(name) and any(drives_display(other.name) for other in DEV_DRI.glob("renderD*")):
+        message += "；这块 GPU 不接显示器，画面要跨 GPU 交给桌面，部分桌面和驱动不支持"
+    return message
+
+
+def first_boot_properties(language=None, software=False, drivers=IMAGE_GPU_DRIVERS):
     """[properties] for waydroid init, which copies them into the
     waydroid_base.prop that Android loads at every boot. The setup wizard is
     skipped (Google's, which also runs the LineageOS pages): accounts, backup
@@ -347,7 +412,9 @@ def first_boot_properties(language=None, software=False):
     falls back to gralloc.default, whose buffers the GPU cannot import, and
     surfaceflinger aborts at every boot ("Failed to create a valid texture").
     The image's minigbm gralloc replaces it. Software rendering, chosen by the
-    user or by Waydroid when no render node fits, keeps its own gralloc.
+    user or when the image drives none of the GPUs, keeps its own gralloc:
+    Waydroid still takes the render node of a GPU the image cannot drive, so
+    the properties ask for software rendering explicitly.
 
     A new Android data directory starts its media volume at a third of the 15
     steps, which Android's phone volume curve plays about 33 dB below full
@@ -362,19 +429,32 @@ def first_boot_properties(language=None, software=False):
     if zone:
         properties["persist.sys.timezone"] = zone
         properties[HOST_TIME_ZONE] = zone
-    if software:
+    if software or render_node(drivers) is None:
         properties.update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
-    elif render_node():
+    else:
         properties["ro.hardware.gralloc"] = HARDWARE_GRALLOC
     return properties
 
 
-def write_first_boot_config(language=None, software=False):
+def first_boot_config(language=None, software=False, drivers=IMAGE_GPU_DRIVERS):
+    """The sections of waydroid.cfg written before waydroid init, which keeps
+    them in the config it generates. drm_device is set only where Waydroid
+    would take another render node than render_node(): render node numbers
+    follow the order in which the kernel drivers load, so a fixed one could
+    name the other GPU after a reboot."""
+    sections = {"properties": first_boot_properties(language, software, drivers)}
+    node = None if software else render_node(drivers)
+    if node is not None and node != waydroid_node():
+        sections["waydroid"] = {"drm_device": node}
+    return sections
+
+
+def write_first_boot_config(language=None, software=False, drivers=IMAGE_GPU_DRIVERS):
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     trusted_path(CONFIG.parent)
-    # init merges this properties section into its generated config.
-    CONFIG.write_text("[properties]\n" + "".join(
-        f"{key} = {value}\n" for key, value in first_boot_properties(language, software).items()))
+    CONFIG.write_text("".join(
+        f"[{section}]\n" + "".join(f"{key} = {value}\n" for key, value in values.items())
+        for section, values in first_boot_config(language, software, drivers).items()))
 
 
 def install(software=False, images=None, language=None):
@@ -414,7 +494,9 @@ def install(software=False, images=None, language=None):
     receipt = dict(release=manifest["release"], phase="initializing", software=software)
     atomic_json(STATE / "receipt.json", receipt)
     emit("step", "初始化 Android 容器", progress=0.85)
-    write_first_boot_config(language, software)
+    drivers = image_gpu_drivers(manifest)
+    emit("log", gpu_message(software, drivers))
+    write_first_boot_config(language, software, drivers)
     run(["waydroid", "init", "-i", IMAGES])
     config = configparser.ConfigParser()
     config.read(CONFIG)

@@ -5,6 +5,7 @@
   "description": "LineageOS 23.2 / Android 16 · 2026-12-06 · 含 Google 服务",
   "source": "https://github.com/factfinding/lineage-waydroid-loongarch64/tree/v0.3.0",
   "page": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2",
+  "gpu_drivers": ["amdgpu", "radeon", "virtio_gpu", "vmwgfx"],
   "images": {
     "system": {
       "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/system.img.zst",

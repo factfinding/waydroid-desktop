@@ -93,6 +93,14 @@ npm start
 不能只检查页面大小和 Binder。内核提供 `la_ow_syscall` 模块时由特权助手加载并复核，
 写入 `/etc/modules-load.d/waydroid-desktop.conf`，否则报告为内核不兼容。
 应用只加载内核已提供的模块，不下载或替换内核。
+
+Android 只在镜像能驱动的 GPU 上渲染。随包清单 `release.json` 的 `gpu_drivers` 列出这些 GPU
+的内核驱动；v0.3.0 是 `amdgpu`、`radeon`、`virtio_gpu`、`vmwgfx`，Intel 独立显卡（`i915`、`xe`）
+需要带 iris 和 anv 的镜像。Waydroid 自己取第一个不是 NVIDIA 的渲染节点，即使镜像没有它的驱动：
+Android 的 composer 随后找不到驱动，Android 每隔几秒重启一次。安装器在可用的 GPU 中优先选
+连接了显示器的那块，因为桌面合成器在它上面运行，跨 GPU 交画面可能被合成器拒绝，也可能让显示
+GPU 的驱动卡死。Waydroid 自己会选另一块时，安装器在 `waydroid.cfg` 写入 `drm_device`。
+镜像不能驱动任何 GPU 时（例如只有 NVIDIA）使用软件渲染。安装日志会写明选了哪块 GPU 及原因。
 Binder 的静态设备节点和 binderfs 都允许，不限定内核版本和页表层数。
 内核配置无法读取时不会猜测兼容，授权安装时重新检查。
 两个前端都在 Wayland 上直接使用桌面的显示，应用窗口由桌面的合成器管理。
