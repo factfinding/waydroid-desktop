@@ -39,8 +39,11 @@ export function compileStatus(state, now = Date.now() / 1000) {
     };
   }
   if (state.state === "finished") {
-    const parts = [`编译了 ${packages.performed || 0} 个应用`];
-    if (packages.skipped) parts.push(`${packages.skipped} 个没有变化，已跳过`);
+    // Most runs find nothing new: every application skipped.
+    const parts =
+      packages.performed || packages.failed
+        ? [`编译了 ${packages.performed || 0} 个应用`, ...(packages.skipped ? [`${packages.skipped} 个没有变化，已跳过`] : [])]
+        : [`${packages.skipped || 0} 个应用都没有变化，不需要重新编译`];
     if (packages.failed) parts.push(`${packages.failed} 个失败（${(state.failed_packages || []).join("、")}）`);
     const freed = state.freed ? `；清理了 ${formatBytes(state.freed)} 过期文件` : "";
     return {
