@@ -646,6 +646,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("画面要跨 GPU 交给桌面", installer.gpu_message())
 
     def test_manifest_lists_the_gpu_drivers_of_its_images(self):
+        del self.manifest["gpu_drivers"]
         self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(self.manifest)),
                          installer.IMAGE_GPU_DRIVERS)
         self.manifest["gpu_drivers"] = list(INTEL_IMAGE)
@@ -655,8 +656,7 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 installer.validate_manifest(self.manifest)
         shipped = json.loads((Path(__file__).parents[1] / "data/release.json").read_text())
-        self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(shipped)),
-                         installer.IMAGE_GPU_DRIVERS)
+        self.assertEqual(installer.image_gpu_drivers(installer.validate_manifest(shipped)), INTEL_IMAGE)
 
     def test_first_boot_config_is_read_by_waydroid_init(self):
         import configparser

@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "arch": "loongarch64",
-  "release": "v0.3.0-lineage-23.2",
-  "description": "LineageOS 23.2 / Android 16 · 2026-12-06 · 含 Google 服务",
-  "source": "https://github.com/factfinding/lineage-waydroid-loongarch64/tree/v0.3.0",
-  "page": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2",
-  "gpu_drivers": ["amdgpu", "radeon", "virtio_gpu", "vmwgfx"],
+  "release": "v0.4.0-lineage-23.2",
+  "description": "LineageOS 23.2 / Android 16 · 2026-12-12 · 含 Google 服务",
+  "source": "https://github.com/factfinding/lineage-waydroid-loongarch64/tree/v0.4.0",
+  "page": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.4.0-lineage-23.2",
+  "gpu_drivers": ["amdgpu", "radeon", "virtio_gpu", "vmwgfx", "i915", "xe"],
   "images": {
     "system": {
-      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/system.img.zst",
-      "size": 993241252,
-      "sha256": "8dfcc8d0e8d1d410b06b3ee47f444661f42e76e4b512ea5025a7495ec91f6717",
-      "image_sha256": "e96dfa65b209e6b9322b262e20b2015f672e8a34d6d70b8402565c21d8551a0c"
+      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.4.0-lineage-23.2/system.img.zst",
+      "size": 993416437,
+      "sha256": "2d91db8a7f000515382113ea18be0cf145d4e075003a9627feb315e1167a70f7",
+      "image_sha256": "9a9318aa69cc4eaf15164789808e3ef4365de016935322027e7a17d0582cf6fa"
     },
     "vendor": {
-      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.3.0-lineage-23.2/vendor.img.zst",
-      "size": 64373612,
-      "sha256": "fa2d931a3bfda2b0b377d709b5cd792e9121726ab4fef4dabe10385d946b8509",
-      "image_sha256": "73f95b6e1539e6196cf24018075340cc8a4a0a4dbeb412a8ff563e072b5b4e59"
+      "url": "https://github.com/factfinding/waydroid-loongarch64-builds/releases/download/v0.4.0-lineage-23.2/vendor.img.zst",
+      "size": 69953418,
+      "sha256": "92c212d4305a8aa160c96c3ee031b3f370577dfbea4dcfe42ed610cdfac2a6b1",
+      "image_sha256": "7348576d392cbc28b891bb9ebc61a5afb95e866758736544b61cb0b7012b5216"
     }
   }
 }

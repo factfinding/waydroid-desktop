@@ -47,7 +47,7 @@ python3 scripts/build-deb.py --waydroid-source ../waydroid \
 waydroid-desktop
 ```
 
-生成 `dist/waydroid-desktop_0.9.2_loong64.deb`，包含 Electron 运行库、前端资源和
+生成 `dist/waydroid-desktop_0.10.0_loong64.deb`，包含 Electron 运行库、前端资源和
 固定提交的 Waydroid 宿主包。Electron 来自
 [darkyzhou/electron-loong64](https://github.com/darkyzhou/electron-loong64/releases/tag/v43.7.7)
 社区构建，非 Electron 官方 LoongArch 二进制；版本、URL 和 SHA-256 固定在
@@ -55,7 +55,7 @@ waydroid-desktop
 glibc >= 2.38 和 LSX；跨发行版还需要验证共享库与 Chromium 沙箱支持。
 不添加 `--no-sandbox` 或安装 setuid Chromium 助手。
 
-省略 `--electron-zip` 可构建 `waydroid-desktop_0.9.2_all.deb` 原生 GTK 版本。
+省略 `--electron-zip` 可构建 `waydroid-desktop_0.10.0_all.deb` 原生 GTK 版本。
 `all` 仅表示 Python 前端不含本机二进制；Android 镜像仍严格限定 LoongArch64。
 安装完整版本后可用 `waydroid-desktop --gtk` 打开原生前端；
 `waydroid-desktop --software-ui` 仅关闭 Electron 的 GPU 加速，不改变 Android 渲染配置。
@@ -95,8 +95,8 @@ npm start
 应用只加载内核已提供的模块，不下载或替换内核。
 
 Android 只在镜像能驱动的 GPU 上渲染。随包清单 `release.json` 的 `gpu_drivers` 列出这些 GPU
-的内核驱动；v0.3.0 是 `amdgpu`、`radeon`、`virtio_gpu`、`vmwgfx`，Intel 独立显卡（`i915`、`xe`）
-需要带 iris 和 anv 的镜像。Waydroid 自己取第一个不是 NVIDIA 的渲染节点，即使镜像没有它的驱动：
+的内核驱动；v0.4.0 是 `amdgpu`、`radeon`、`virtio_gpu`、`vmwgfx`、`i915`、`xe`。v0.3.0 及更早的镜像
+没有 Intel 的 iris 和 anv。Waydroid 自己取第一个不是 NVIDIA 的渲染节点，即使镜像没有它的驱动：
 Android 的 composer 随后找不到驱动，Android 每隔几秒重启一次。安装器在可用的 GPU 中优先选
 连接了显示器的那块，因为桌面合成器在它上面运行，跨 GPU 交画面可能被合成器拒绝，也可能让显示
 GPU 的驱动卡死。Waydroid 自己会选另一块时，安装器在 `waydroid.cfg` 写入 `drm_device`。
@@ -121,7 +121,7 @@ AOSC 的 dpkg 架构名是 `loongarch64`，软件包名也与 Debian 不同，�
 python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
     --runtime-deb ../release-waydroid-1.6.3-2/waydroid_1.6.3-2~pre20260811T115957Z_noarch.deb \
     --electron-zip build/electron/electron-v43.7.7-linux-loong64.zip
-# 生成 dist/waydroid-desktop_0.9.2_aosc_loongarch64.deb；在 AOSC 上：
+# 生成 dist/waydroid-desktop_0.10.0_aosc_loongarch64.deb；在 AOSC 上：
 ./install.sh
 ```
 
@@ -318,8 +318,8 @@ Android 画面不经过本应用，也不开放任何端口。关闭主应用不
 
 ## 版本与来源
 
-镜像固定为 [v0.3.0-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.3.0-lineage-23.2)，
-Android 16 / LineageOS 23.2，2026-12-06 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
+镜像固定为 [v0.4.0-lineage-23.2](https://github.com/factfinding/waydroid-loongarch64-builds/releases/tag/v0.4.0-lineage-23.2)，
+Android 16 / LineageOS 23.2，2026-12-12 构建，包含 Google 服务。它已包含本软件依赖的 Android 组件：
 独立应用窗口所需的 Seamless 修复（2026-10-10）、软件渲染所需的 SHM 像素格式、viewport 裁剪边界
 与默认 gralloc 缓冲区元数据修复（2026-10-18）、按应用窗口大小所需的 lineage-sdk WayDroidService
 （2026-12-01）、Berberis 翻译器的生产默认设置，以及安装测试中发现的七项修复：没有电池的宿主报告为
@@ -333,8 +333,9 @@ Android 16 / LineageOS 23.2，2026-12-06 构建，包含 Google 服务。它已�
 息屏后 Waydroid 会冻结它，默认一分钟无操作就会冻结游戏和视频）；软件解码的 YUV 视频（YV12、NV12）由
 Android 的 GPU 转成 RGBA 再交给宿主（此前播放这类视频会让 Android 重启，KWin 还会把三平面 YV12 画成红色）；
 Chrome 可以打开网页（此前它的 app zygote 每次创建渲染进程都会因 Berberis 的后台线程和 AOT 文件描述符中止）。
-旧版 v0.2.3 镜像不含这些组件，
-本软件不再把它作为配套镜像。
+v0.4.0 新增 ART 的
+LoongArch64 支持（解释器 nterp、JNI 桩、JIT 和 AOT，设置页的“应用预编译（ART）”需要它），以及 Intel GPU 的
+OpenGL ES 和 Vulkan 驱动（iris、anv）。更早的镜像不再作为配套镜像。
 清单固定压缩/原始镜像哈希；信任来源是管理员安装的本软件包，SHA-256 本身不是发布者签名。
 镜像原先验证环境为 AOSC；本项目的 Debian 测试记录另行记录，不扩大解释为所有环境兼容。
 
