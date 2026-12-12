@@ -12,7 +12,9 @@ CACHE_USAGE = """翻译缓存（Berberis）：
   waydroid-desktop berberis workers 1-4
   waydroid-desktop berberis app PACKAGE on|off|default
   waydroid-desktop berberis clear PACKAGE [aot|jit|all] [--stop]
-  waydroid-desktop berberis rebuild PACKAGE"""
+  waydroid-desktop berberis rebuild PACKAGE
+应用预编译（ART，编译应用的 Java/Kotlin 代码）：
+  waydroid-desktop dexopt [status|start|cancel]"""
 
 
 def cache_command(words):
@@ -46,12 +48,23 @@ def main():
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--gtk", action="store_true", help="使用原生 GTK 前端")
     parser.add_argument("--software-ui", action="store_true", help="Electron 控制中心使用软件渲染")
-    parser.add_argument("action", choices=("gui", "doctor", "status", "plan", "berberis"), default="gui", nargs="?")
+    parser.add_argument("action", choices=("gui", "doctor", "status", "plan", "berberis", "dexopt"), default="gui", nargs="?")
     parser.add_argument("words", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.action == "berberis":
         try:
             result = cache_command(args.words)
+        except (RuntimeError, ValueError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.action == "dexopt":
+        words = args.words or ["status"]
+        if len(words) != 1 or words[0] not in ("status", "start", "cancel"):
+            raise SystemExit(CACHE_USAGE)
+        try:
+            result = berberis.compile_apps(words[0])
         except (RuntimeError, ValueError) as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
             return 1

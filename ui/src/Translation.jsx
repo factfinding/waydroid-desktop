@@ -6,29 +6,22 @@ import {
   Gauge,
   Grid2X2,
   HardDrive,
+  Layers,
   LoaderCircle,
   Pause,
   Play,
   RefreshCw,
+  Square,
   TriangleAlert,
   Zap,
 } from "lucide-react";
+import { compileStatus, formatBytes } from "./compile.mjs";
 import { formatDuration } from "./duration.mjs";
+
+export { formatBytes };
 
 // Berberis translation: the global AOT policy and FP defaults (settings page)
 // and one application's translation settings and caches (app center).
-
-export function formatBytes(value) {
-  if (!value) return "0 B";
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let index = 0;
-  let amount = value;
-  while (amount >= 1024 && index < units.length - 1) {
-    amount /= 1024;
-    index++;
-  }
-  return `${amount >= 100 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
-}
 
 export const basename = (path) => String(path || "").split("/").pop();
 
@@ -620,5 +613,50 @@ export function AppTranslation({ packageName, name, row, status, error, busy, ac
       </div>
       <p className="drawer-note">翻译设置的修改需要管理员授权；清理 JIT 缓存需要先停止应用。</p>
     </>
+  );
+}
+
+// Settings page: the ART compilation of the applications' Java/Kotlin code,
+// which Android's daily idle job would do. `compile("start" | "cancel")`.
+// Hidden when the helper reports no state (an older desktop helper).
+export function AppCompile({ status, busy, compile, Button }) {
+  if (!status || !Object.hasOwn(status, "dexopt")) return null;
+  const view = compileStatus(status.dexopt);
+  return (
+    <section className="panel settings-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>
+            <Layers size={19} /> 应用预编译（ART）
+          </h2>
+          <p>
+            Android 应用的 Java/Kotlin 代码由 ART 提前编译成本机代码，启动更快、更省 CPU。
+            Android 原本每天在设备空闲时，按使用应用时记录下的常用代码自动编译一次，
+            但 Waydroid 里的 Android 不会进入空闲状态，所以要在这里运行。
+            装了新应用、更新了应用，或常用的应用用了一段时间后点一次即可，没有变化的应用会被跳过。
+            编译在后台进行，可能需要几分钟，期间 CPU 较忙；关闭本窗口不会中断。
+          </p>
+        </div>
+        <Button
+          icon={view.running ? Square : Play}
+          disabled={Boolean(busy)}
+          onClick={() => compile(view.running ? "cancel" : "start")}
+        >
+          {view.running ? "停止编译" : "开始编译"}
+        </Button>
+      </div>
+      <div className="cache-activity">
+        <span className={view.tone === "warning" ? "compile-warning" : ""}>
+          {view.running ? (
+            <LoaderCircle size={15} className="spin" />
+          ) : view.tone === "warning" ? (
+            <TriangleAlert size={15} />
+          ) : (
+            <Check size={15} />
+          )}{" "}
+          {view.text}
+        </span>
+      </div>
+    </section>
   );
 }

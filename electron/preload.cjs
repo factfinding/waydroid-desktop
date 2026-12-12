@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld(
     logs: () => ipcRenderer.invoke("desktop:call", "logs", {}),
     cacheStatus: () => ipcRenderer.invoke("desktop:call", "berberis-status", {}),
     cache: (params) => ipcRenderer.invoke("desktop:call", "berberis", params),
+    // The ART compilation of the applications: "start" or "cancel".
+    dexopt: (action) => ipcRenderer.invoke("desktop:call", "dexopt", { action }),
     appSetting: (params) =>
       ipcRenderer.invoke("desktop:call", "app-setting", params),
     exportLogs: () => ipcRenderer.invoke("desktop:call", "export-logs", {}),

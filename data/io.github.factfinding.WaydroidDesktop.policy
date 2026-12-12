@@ -14,9 +14,12 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-helper</annotate>
   </action>
-  <!-- pkexec selects between these two by the helper's first argument
+  <!-- pkexec selects between these three by the helper's first argument
        (exec.argv1, polkit >= 0.114). Reading the cache status is harmless for
-       the active desktop user; changing or deleting anything needs an admin. -->
+       the active desktop user; changing or deleting anything needs an admin.
+       Compiling the installed applications with ART (dexopt) is the work
+       Android's own daily background job does, so the active user may start
+       and stop it without a password. -->
   <action id="io.github.factfinding.WaydroidDesktop.berberis-status">
     <description>Read the Android translation cache status</description>
     <description xml:lang="zh_CN">读取 Android 翻译缓存状态</description>
@@ -42,5 +45,18 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">manage</annotate>
+  </action>
+  <action id="io.github.factfinding.WaydroidDesktop.dexopt">
+    <description>Compile the Android applications</description>
+    <description xml:lang="zh_CN">预编译 Android 应用</description>
+    <message>Compiling the Android applications requires authorization.</message>
+    <message xml:lang="zh_CN">预编译 Android 应用需要授权。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">dexopt</annotate>
   </action>
 </policyconfig>

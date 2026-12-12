@@ -14,7 +14,9 @@ sets the live property when Android runs.
 
 The status also carries the per-application Waydroid settings (GPU identity,
 touch compatibility) read with getprop, so that one call describes every app;
-app_props.py changes them.
+app_props.py changes them. It also carries the state of the ART compilation of
+the applications (dexopt.py), which the same helper starts and cancels:
+`waydroid-desktop-berberis dexopt status|start|cancel`.
 """
 
 import json
@@ -22,6 +24,8 @@ import os
 import re
 import stat
 import subprocess
+
+from . import dexopt
 
 HELPER = "/usr/libexec/waydroid-desktop-berberis"
 LXC_ATTACH = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid", "--")
@@ -321,6 +325,14 @@ def manage(action, params):
     return call(["manage", *ctl_words(action, params)])
 
 
+def compile_apps(action):
+    """Starts or cancels the ART compilation of the applications, or reads
+    its state: {"dexopt": state or None}."""
+    if action not in dexopt.ACTIONS:
+        raise ValueError("不支持的预编译操作")
+    return call(["dexopt", action], timeout=90)
+
+
 def container_state():
     result = subprocess.run(["/usr/bin/lxc-info", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid", "-sH"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
@@ -369,6 +381,8 @@ def helper_words(argv):
 def privileged_main(argv):
     """Entry point of /usr/libexec/waydroid-desktop-berberis (via pkexec)."""
     try:
+        if argv[:1] == ["dexopt"]:
+            return dexopt_main(argv[1:])
         words = helper_words(argv)
         if os.geteuid() != 0:
             raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
@@ -397,10 +411,32 @@ def privileged_main(argv):
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
             if props.returncode == 0:
                 value["app_props"] = app_properties(props.stdout)
+            try:
+                value["dexopt"] = dexopt.status()
+            except OSError:
+                value["dexopt"] = None
             output = json.dumps(value, ensure_ascii=False)
         print(output, flush=True)
         return 0 if result.returncode == 0 else 1
     except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         message = str(exc) if not isinstance(exc, subprocess.TimeoutExpired) else "翻译缓存服务没有及时响应"
+        print(json.dumps({"error": message}, ensure_ascii=False), flush=True)
+        return 1
+
+
+def dexopt_main(argv):
+    """`dexopt status|start|cancel` of the privileged helper."""
+    try:
+        if argv not in (["status"], ["start"], ["cancel"]):
+            raise ValueError("用法：waydroid-desktop-berberis dexopt status|start|cancel")
+        if os.geteuid() != 0:
+            raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
+        os.environ.clear()
+        os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LANG="C.UTF-8")
+        result = dexopt.privileged_main(argv, container_state)
+        print(json.dumps({"dexopt": result}, ensure_ascii=False), flush=True)
+        return 0
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        message = str(exc) if not isinstance(exc, subprocess.TimeoutExpired) else "Android 没有及时响应"
         print(json.dumps({"error": message}, ensure_ascii=False), flush=True)
         return 1

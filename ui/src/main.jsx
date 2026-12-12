@@ -42,7 +42,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import AppSettings from "./AppSettings.jsx";
-import { TranslationSettings, appFp, cacheRows, formatBytes } from "./Translation.jsx";
+import { AppCompile, TranslationSettings, appFp, cacheRows, formatBytes } from "./Translation.jsx";
 import { appTags } from "./appsettings.mjs";
 
 const api = window.desktop;
@@ -400,6 +400,16 @@ function Desktop() {
       if (result?.canceled) return result;
       await loadTranslation();
       return { message: success };
+    });
+  // The ART compilation of the applications runs in the background; the
+  // translation status (polled on this page) carries its progress.
+  const compileApps = (action) =>
+    job(action === "start" ? "开始预编译应用" : "停止预编译应用", async () => {
+      const result = await api.dexopt(action);
+      await loadTranslation();
+      if (action === "cancel")
+        return { message: result?.dexopt?.state === "running" ? "正在停止编译" : "编译已停止" };
+      return { message: "正在后台编译应用，进度见“应用预编译”" };
     });
   // A per-application Waydroid property (GPU identity, touch compatibility).
   const changeAppSetting = (app, kind, value, success) =>
@@ -1161,16 +1171,24 @@ function Desktop() {
                 </fieldset>
               </section>
               {boot ? (
-                <TranslationSettings
-                  status={translation}
-                  error={translationError}
-                  busy={busy}
-                  act={translate}
-                  Button={Button}
-                />
+                <>
+                  <TranslationSettings
+                    status={translation}
+                    error={translationError}
+                    busy={busy}
+                    act={translate}
+                    Button={Button}
+                  />
+                  <AppCompile
+                    status={translation}
+                    busy={busy}
+                    compile={compileApps}
+                    Button={Button}
+                  />
+                </>
               ) : (
                 <div className="inline-notice">
-                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）。
+                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）和应用预编译。
                 </div>
               )}
               <section className="panel settings-panel">

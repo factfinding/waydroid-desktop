@@ -176,6 +176,31 @@ waydroid-desktop berberis app com.example.game on
 waydroid-desktop berberis clear com.example.game jit --stop
 ```
 
+## 应用预编译（ART）
+
+“设置”页的“应用预编译（ART）”用 ART 把各应用的 Java/Kotlin 代码编译成本机代码，
+与上面翻译 ARM 原生库的 Berberis 无关。Android 原本由每天一次的后台任务做这件事：按使用应用时
+记录的配置文件，编译常用的方法。这个任务要等设备空闲，即 Android 的屏幕关闭半小时以上；
+Waydroid 里 Android 的屏幕不会关闭（到时间时 Waydroid 冻结整个容器，或者屏幕一直亮着），
+所以这个任务永远不会开始。安装或更新应用时的编译不受影响。
+
+“开始编译”运行与后台任务相同的编译：`cmd package art dexopt-packages -r bg-dexopt`
+（同样的应用范围和后台优先级），完成后 `cmd package art cleanup` 清理过期文件。
+配置文件变化不大的应用会被跳过，所以随时可以点，不必每次用完应用都点：装了新应用、更新了应用，
+或常用的应用用了一段时间后点一次即可。编译在后台进行，关闭窗口不会中断；
+页面显示阶段和进度，完成后显示编译和跳过的应用数，可以中途停止（`pm art cancel`）。
+
+实现：同一个固定助手的 `dexopt status|start|cancel`；`start` 启动一个脱离会话的 root 进程后立即返回，
+该进程在编译期间持有 `/run/waydroid-desktop-dexopt.lock`，把进度和上次结果写入
+`/var/lib/waydroid-desktop/dexopt.json`，翻译状态里带有这份结果。polkit 动作 `dexopt`
+对当前活动的桌面用户免密码，因为它只做 Android 自己每天会做的编译。
+
+```sh
+waydroid-desktop dexopt start
+waydroid-desktop dexopt status
+waydroid-desktop dexopt cancel
+```
+
 ## 组件与数据边界
 
 - `doctor.py`：只读能力检测，将缺少运行依赖标为可自动处理。
@@ -183,7 +208,9 @@ waydroid-desktop berberis clear com.example.game jit --stop
 - `installer.py`：固定的特权操作，系统包、镜像 SHA-256、初始化、安装日志与锁。
 - `runtime.py`：普通用户会话（后台启动、完整桌面窗口、打开应用时按需启动）、Weston、应用和属性操作。
 - `settings.py`：限定显示属性，校验数值，保存后读回，失败时尝试恢复并报告结果。
-- `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验；状态里附带各应用的 Waydroid 属性。
+- `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验；状态里附带各应用的 Waydroid 属性
+  和应用预编译的结果。
+- `dexopt.py`：应用预编译（ART）：后台运行编译、解析进度和结果、停止。
 - `app_props.py`：按应用的窗口大小、GPU 标识和触屏兼容，校验后以 `waydroid prop set` 保存并读回。
 - `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
 - `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。

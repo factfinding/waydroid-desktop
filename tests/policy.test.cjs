@@ -168,3 +168,15 @@ test("only the main process asks for a restart before a launch", () => {
   );
   assert.doesNotThrow(() => validate("launch", { package: "org.lineageos.jelly" }));
 });
+test("the ART compilation takes only start or cancel", () => {
+  for (const action of ["start", "cancel"])
+    assert.doesNotThrow(() => validate("dexopt", { action }));
+  for (const params of [
+    {},
+    { action: "status" },
+    { action: "run" },
+    { action: "start", package: "com.example.app" },
+    { action: ["start"] },
+  ])
+    assert.throws(() => validate("dexopt", params), /预编译/);
+});

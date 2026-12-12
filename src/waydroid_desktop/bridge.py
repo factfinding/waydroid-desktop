@@ -196,6 +196,13 @@ class Service:
             result = berberis.manage(action, {k: v for k, v in params.items() if k != "action"})
             self.log("翻译缓存：" + " ".join(berberis.ctl_words(action, {k: v for k, v in params.items() if k != "action"})))
             return result
+        if method == "dexopt":
+            self.require_boot()
+            if set(params) != {"action"} or params["action"] not in ("start", "cancel"):
+                raise ValueError("无效的预编译操作")
+            result = berberis.compile_apps(params["action"])
+            self.log("应用预编译（ART）：" + {"start": "开始", "cancel": "停止"}[params["action"]])
+            return result
         if method == "app-setting":
             self.require_boot()
             if set(params) != {"package", "kind", "value"}:

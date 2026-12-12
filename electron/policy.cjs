@@ -17,6 +17,7 @@ const METHODS = new Set([
   "berberis-status",
   "berberis",
   "app-setting",
+  "dexopt",
 ]);
 const READS = new Set([
   "snapshot",
@@ -158,6 +159,13 @@ function validate(method, params) {
     throw new Error("无效的安装参数");
   if (method === "berberis-status" && Object.keys(params).length)
     throw new Error("无效操作");
+  // The ART compilation of the applications: start or cancel, nothing else.
+  if (
+    method === "dexopt" &&
+    (Object.keys(params).join(",") !== "action" ||
+      !["start", "cancel"].includes(params.action))
+  )
+    throw new Error("无效的预编译操作");
 }
 
 module.exports = { METHODS, READS, trustedFrame, assetPath, validate };

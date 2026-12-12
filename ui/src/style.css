@@ -1439,6 +1439,9 @@ progress {
   color: var(--ink);
   font-weight: 550;
 }
+.cache-activity .compile-warning {
+  color: var(--warning-ink);
+}
 .inline-notice.warning {
   background: var(--warning-bg);
   color: var(--warning-ink);
