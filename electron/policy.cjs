@@ -73,7 +73,7 @@ function validateBerberis(params) {
 // Per-application Waydroid properties (app_props.py): GPU identity presets or
 // custom:<vendor>|<renderer> in printable ASCII, touch compatibility, and the
 // window size: empty, an aspect ratio W:H or a host window size WxH.
-const GPU_IDENTITY = /^(?:|native|mali-g77|adreno-750|custom:[\x20-\x7b\x7d\x7e]+\|[\x20-\x7b\x7d\x7e]+)$/;
+const GPU_IDENTITY = /^(?:|native|mali-g710|mali-g77|adreno-750|custom:[\x20-\x7b\x7d\x7e]+\|[\x20-\x7b\x7d\x7e]+)$/;
 
 const WINDOW_RATIO = /^[1-9][0-9]?:[1-9][0-9]?$/;
 const WINDOW_PIXELS = /^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})$/;

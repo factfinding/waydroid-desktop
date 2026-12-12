@@ -50,6 +50,8 @@ test("per-application settings accept only the property contracts", () => {
     { package: "com.a.b", kind: "touch", value: "0" },
     { package: "com.a.b", kind: "gpu", value: "" },
     { package: "com.a.b", kind: "gpu", value: "adreno-750" },
+    { package: "com.a.b", kind: "gpu", value: "mali-g710" },
+    { package: "com.a.b", kind: "gpu", value: "mali-g77" },
     { package: "com.a.b", kind: "gpu", value: "custom:Qualcomm|Adreno (TM) 740" },
     { package: "com.a.b", kind: "window", value: "" },
     { package: "com.a.b", kind: "window", value: "16:9" },
