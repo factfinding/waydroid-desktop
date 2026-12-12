@@ -228,6 +228,7 @@ class BridgeTests(unittest.TestCase):
                 self.service.dispatch("gpu-identity", {"value": "mali-g710"})
             apply.assert_not_called()
 
+    RUNNING_STATE = {"session": "RUNNING", "container": "RUNNING", "boot": True, "ip": "-"}
     PAUSED = {"session": "RUNNING", "boot": None, "container": "FROZEN"}
 
     def test_paused_android_opens_an_application(self):
@@ -255,6 +256,46 @@ class BridgeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.service.dispatch("launch", params)
             open_app.assert_not_called()
+
+    def test_restart_waits_for_android_to_stop_before_starting(self):
+        calls = []
+        states = iter([self.RUNNING_STATE, {"session": "STOPPED", "container": "RUNNING"},
+                       {"session": "STOPPED", "container": "STOPPED"}, {"session": "STOPPED", "container": "STOPPED"}])
+        mounted = iter([True, False])
+        with patch.object(bridge.runtime, "status", side_effect=lambda: next(states)), \
+                patch.object(bridge, "rootfs_mounted", side_effect=lambda: next(mounted)), \
+                patch.object(bridge.time, "sleep", side_effect=lambda _: calls.append("sleep")), \
+                patch.object(self.service, "stop", side_effect=lambda: calls.append("stop")), \
+                patch.object(self.service, "start", side_effect=lambda: calls.append("start")), \
+                patch.object(self.service, "snapshot", return_value={"state": {}}) as snapshot:
+            self.service.dispatch("restart", {})
+        snapshot.assert_called_once_with(True)
+        self.assertEqual(calls, ["stop", "sleep", "sleep", "sleep", "start"])
+        with self.assertRaises(ValueError):
+            self.service.dispatch("restart", {"desktop": True})
+
+    def test_restart_that_cannot_stop_android_does_not_start_it(self):
+        with patch.object(bridge.runtime, "status", return_value=self.RUNNING_STATE), \
+                patch.object(bridge, "RESTART_WAIT", 3), patch.object(bridge.time, "sleep"), \
+                patch.object(self.service, "stop"), patch.object(self.service, "start") as start:
+            with self.assertRaisesRegex(RuntimeError, "停止超时"):
+                self.service.dispatch("restart", {})
+            start.assert_not_called()
+
+    def test_snapshot_reports_a_saved_identity_waiting_for_a_restart(self):
+        def snapshot(state, pending):
+            with patch.object(bridge.runtime, "status", return_value=dict(state)), \
+                    patch.object(bridge.settings, "follow_host_time_zone", return_value=None), \
+                    patch.object(bridge.settings, "restart_pending", return_value=False), \
+                    patch.object(bridge.berberis, "identity_status", return_value={"pending": pending}), \
+                    patch.object(bridge.doctor, "collect", return_value={"checks": []}), \
+                    patch.object(bridge.doctor, "is_initialized", return_value=True), \
+                    patch.object(bridge.doctor, "runtime_blockers", return_value=[]):
+                return self.service.snapshot()["state"]["identity_pending"]
+        self.assertTrue(snapshot(self.RUNNING_STATE, True))
+        self.assertFalse(snapshot(self.RUNNING_STATE, False))
+        # A stopped Android loads it at its next start: nothing to restart.
+        self.assertFalse(snapshot({"session": "STOPPED", "container": "STOPPED", "ip": "-"}, True))
 
     def test_snapshot_reports_a_pending_restart(self):
         running = {"session": "RUNNING", "container": "RUNNING", "boot": True, "ip": "-"}

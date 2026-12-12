@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld(
     start: () => ipcRenderer.invoke("desktop:call", "start", {}),
     desktop: () => ipcRenderer.invoke("desktop:call", "desktop", {}),
     stop: () => ipcRenderer.invoke("desktop:call", "stop", {}),
+    // Stops Android, waits until it has stopped and starts it again.
+    restart: () => ipcRenderer.invoke("desktop:call", "restart", {}),
     install: (software) =>
       ipcRenderer.invoke("desktop:call", "install", {
         software: Boolean(software),

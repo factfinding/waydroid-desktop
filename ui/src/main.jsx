@@ -200,6 +200,7 @@ function Desktop() {
   const paused = state.container === "FROZEN";
   // Window settings saved during this Android start, applied at the next.
   const restartPending = state.restart_pending === true;
+  const identityPending = state.identity_pending === true;
   // The setup wizard runs in the Android desktop. Until it finishes, Android
   // opens no application.
   const unprovisioned = boot && state.provisioned === false;
@@ -467,12 +468,10 @@ function Desktop() {
       };
     });
   }
-  async function restart() {
-    await job("重启 Android", async () => {
-      await api.stop();
-      await api.start();
-    });
-  }
+  // Stops Android, waits until it has stopped and starts it again: saved
+  // window, display and device identity settings apply.
+  const restart = () =>
+    job("重启 Android", () => api.restart(), "Android 已重新启动，应用列表即将载入");
   const openSettings = () =>
     launch({ package: "com.android.settings", name: "Android 系统设置" });
   const wizardHint = "请先在 Android 桌面中完成开机向导，完成前 Android 不会打开应用。";
@@ -629,13 +628,18 @@ function Desktop() {
               {progress && <progress max="1" value={progress.value} />}
             </div>
           )}
-          {restartPending && !busy && (
+          {(restartPending || identityPending) && !busy && (
             <div className="message task" role="status">
               <RefreshCw size={18} />
               <span>
-                窗口和显示设置已更改，重启 Android 后生效
+                {restartPending && identityPending
+                  ? "窗口、显示设置和设备身份已更改，重启 Android 后生效"
+                  : identityPending
+                    ? "设备身份已更改，重启 Android 后生效"
+                    : "窗口和显示设置已更改，重启 Android 后生效"}
                 <small>
                   重启会关闭打开的 Android 应用，请先保存应用内的工作。
+                  {identityPending && "更换 Fingerprint 后第一次启动较慢。"}
                 </small>
               </span>
               <Button disabled={Boolean(busy)} onClick={restart}>
@@ -837,6 +841,20 @@ function Desktop() {
                   <div>
                     <strong>停止 Android</strong>
                     <span>释放运行资源</span>
+                  </div>
+                  <ChevronRight size={17} />
+                </button>
+                <button
+                  className="quick-card"
+                  disabled={state.session !== "RUNNING" || Boolean(busy)}
+                  onClick={restart}
+                >
+                  <span className="quick-icon">
+                    <RefreshCw size={21} />
+                  </span>
+                  <div>
+                    <strong>重启 Android</strong>
+                    <span>应用已保存的设备身份和显示设置</span>
                   </div>
                   <ChevronRight size={17} />
                 </button>
@@ -1227,6 +1245,7 @@ function Desktop() {
                 </div>
               )}
               <DeviceIdentity
+                restart={state.session === "RUNNING" ? restart : undefined}
                 status={(boot && translation?.identity) || savedIdentity}
                 android={Boolean(boot && translation?.app_props)}
                 gpuGlobal={translation?.app_props?.gpu_identity_global}

@@ -221,3 +221,8 @@ test("the saved identity is a read without parameters", () => {
   assert.throws(() => validate("identity-status", { full: true }));
   assert.ok(!READS.has("identity"));
 });
+test("a restart takes no parameters and is a mutation", () => {
+  assert.doesNotThrow(() => validate("restart", {}));
+  assert.throws(() => validate("restart", { desktop: true }));
+  assert.ok(!READS.has("restart"));
+});

@@ -641,7 +641,7 @@ h2 {
 }
 .quick-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 13px;
 }
 .quick-card {
@@ -1376,6 +1376,9 @@ progress {
     width: 32px;
     height: 36px;
   }
+  .quick-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
   .quick-card {
     padding: 16px 11px;
     gap: 8px;
@@ -1931,4 +1934,10 @@ progress {
 }
 .identity-group .segmented {
   margin-bottom: 4px;
+}
+.identity-pending {
+  align-items: center;
+}
+.identity-pending > span {
+  flex: 1;
 }

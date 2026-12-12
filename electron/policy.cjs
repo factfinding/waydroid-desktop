@@ -9,6 +9,7 @@ const METHODS = new Set([
   "start",
   "desktop",
   "stop",
+  "restart",
   "install",
   "launch",
   "remove",
@@ -216,7 +217,7 @@ function validate(method, params) {
   )
     throw new Error("无效的安装参数");
   if (
-    (method === "berberis-status" || method === "identity-status") &&
+    ["berberis-status", "identity-status", "restart"].includes(method) &&
     Object.keys(params).length
   )
     throw new Error("无效操作");

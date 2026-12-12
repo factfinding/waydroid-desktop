@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, CircleHelp, ClipboardPaste, MonitorSmartphone, RotateCcw, Smartphone, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  CircleHelp,
+  ClipboardPaste,
+  MonitorSmartphone,
+  RefreshCw,
+  RotateCcw,
+  Smartphone,
+  TriangleAlert,
+} from "lucide-react";
 import { Segmented } from "./Translation.jsx";
 import { customGpuError, customGpuValue, gpuChoice, gpuLabel } from "./appsettings.mjs";
 import {
@@ -24,7 +33,7 @@ import {
 // device-wide GPU identity (app_props.py), applied when an app next starts.
 // The identity can be set while Android is stopped; the GPU identity is an
 // Android property and needs `android` (running, its properties read).
-export function DeviceIdentity({ status, android, gpuGlobal, busy, save, Button }) {
+export function DeviceIdentity({ status, android, gpuGlobal, busy, save, restart, Button }) {
   const configured = status?.configured;
   const savedPartitions = status?.partitions || {};
   const savedGpu = android ? gpuGlobal || "" : "";
@@ -115,9 +124,16 @@ export function DeviceIdentity({ status, android, gpuGlobal, busy, save, Button 
         </Button>
       </div>
       {status.pending && (
-        <div className="inline-notice warning">
+        <div className="inline-notice warning identity-pending">
           <TriangleAlert size={17} />
-          {android ? " 已保存的设备身份还没有生效，重启 Android 后生效。" : " 已保存的设备身份在下次启动 Android 时生效。"}
+          <span>
+            {restart ? "已保存的设备身份还没有生效，重启 Android 后生效。" : "已保存的设备身份在下次启动 Android 时生效。"}
+          </span>
+          {restart && (
+            <Button icon={RefreshCw} disabled={Boolean(busy)} onClick={restart}>
+              立即重启 Android
+            </Button>
+          )}
         </div>
       )}
       {pasting && (

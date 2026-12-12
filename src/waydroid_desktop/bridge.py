@@ -15,6 +15,9 @@ from . import __version__, app_props, berberis, doctor, installer, runtime, sett
 
 HELPER = "/usr/libexec/waydroid-desktop-helper"
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+")
+# Seconds a restart waits for Android to stop before it starts it again.
+RESTART_WAIT = 90
+ROOTFS = "/var/lib/waydroid/rootfs"
 # The installed image manifest, or the source tree's when run from a checkout.
 RELEASES = (Path("/usr/share/waydroid-desktop/release.json"),
             Path(__file__).resolve().parents[2] / "data/release.json")
@@ -35,6 +38,12 @@ def release_summary():
                 "downloads": [{"file": name + ".img.zst", "url": str(item.get("url", "")),
                                "size": item.get("size")} for name, item in sorted(images.items())]}
     return None
+
+
+def rootfs_mounted():
+    """Whether the container's root file system is still mounted."""
+    mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
+    return any(line.split()[1:2] == [ROOTFS] for line in mounts.splitlines())
 
 
 class Service:
@@ -86,6 +95,12 @@ class Service:
             state["restart_pending"] = settings.restart_pending(state)
         except Exception:
             state["restart_pending"] = False
+        try:
+            # A saved device identity this Android start did not load.
+            state["identity_pending"] = state.get("session") == "RUNNING" and \
+                berberis.identity_status("")["pending"]
+        except Exception:
+            state["identity_pending"] = False
         state["initialized"] = doctor.is_initialized()
         return {"state": state, "report": self.report, "version": __version__,
                 "release": release_summary(),
@@ -153,6 +168,25 @@ class Service:
         self.session.stop()
         # The next start applies every saved setting.
         settings.clear_restart()
+
+    def stopped(self):
+        """Whether the session and the container have stopped and the
+        container's root file system is unmounted, so that a start builds a
+        new waydroid.prop and boots afresh."""
+        current = runtime.status()
+        return current["session"] != "RUNNING" and current["container"] == "STOPPED" and not rootfs_mounted()
+
+    def restart(self):
+        """Stops Android and starts it again, which applies the settings saved
+        for the next start (the device identity, window and cursor settings)."""
+        self.stop()
+        for _ in range(RESTART_WAIT):
+            if self.stopped():
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Android 停止超时，请稍后在工作台启动 Android")
+        self.start()
 
     def open_app(self, package):
         """Opens an application in its own desktop window (in full-desktop
@@ -241,6 +275,10 @@ class Service:
             self.start(show_desktop=True)
         elif method == "stop":
             self.stop()
+        elif method == "restart":
+            if params:
+                raise ValueError("无效操作")
+            self.restart()
         elif method == "install":
             software = params.get("software", False)
             if type(software) is not bool:
