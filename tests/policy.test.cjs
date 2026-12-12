@@ -180,3 +180,22 @@ test("the ART compilation takes only start or cancel", () => {
   ])
     assert.throws(() => validate("dexopt", params), /预编译/);
 });
+test("device identity requests carry known fields with plain values", () => {
+  assert.doesNotThrow(() =>
+    validate("identity", { values: { brand: "Example", model: "EX-2000 Pro" } }),
+  );
+  assert.doesNotThrow(() => validate("identity", { values: {} }));
+  for (const params of [
+    {},
+    { values: [] },
+    { values: null },
+    { values: { serial: "123" } },
+    { values: { brand: 3 } },
+    { values: { brand: "50%" } },
+    { values: { brand: "小米" } },
+    { values: { brand: "a\nb" } },
+    { values: { brand: "x".repeat(201) } },
+    { values: { brand: "Example" }, extra: true },
+  ])
+    assert.throws(() => validate("identity", params), JSON.stringify(params));
+});

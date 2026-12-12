@@ -192,6 +192,16 @@ class BridgeTests(unittest.TestCase):
                 self.service.dispatch("save-settings", {})
             apply.assert_not_called()
 
+    def test_identity_is_saved_through_the_helper_and_logged(self):
+        result = {"identity": {"configured": {"brand": "Example", "model": None}, "pending": True}, "running": True}
+        with patch.object(bridge.berberis, "set_identity", return_value=result) as save:
+            self.assertEqual(self.service.dispatch("identity", {"values": {"brand": "Example"}}), result)
+        save.assert_called_once_with({"brand": "Example"})
+        self.assertEqual(self.service.history[-1], "设备身份：覆盖 brand")
+        for params in ({}, {"values": {}, "extra": 1}):
+            with self.assertRaises(ValueError):
+                self.service.dispatch("identity", params)
+
     PAUSED = {"session": "RUNNING", "boot": None, "container": "FROZEN"}
 
     def test_paused_android_opens_an_application(self):

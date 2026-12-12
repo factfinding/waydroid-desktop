@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import AppSettings from "./AppSettings.jsx";
+import { DeviceIdentity } from "./Identity.jsx";
 import { AppCompile, TranslationSettings, appFp, cacheRows, formatBytes } from "./Translation.jsx";
 import { appTags } from "./appsettings.mjs";
 
@@ -410,6 +411,18 @@ function Desktop() {
       if (action === "cancel")
         return { message: result?.dexopt?.state === "running" ? "正在停止编译" : "编译已停止" };
       return { message: "正在后台编译应用，进度见“应用预编译”" };
+    });
+  // The device identity overrides; saved for the next Android start.
+  const saveIdentity = (values, title) =>
+    job(title, async () => {
+      const result = await api.identity(values);
+      await loadTranslation();
+      if (result?.canceled) return result;
+      return {
+        message: result?.running
+          ? "设备身份已保存，重启 Android 后生效"
+          : "设备身份已保存，下次启动 Android 时生效",
+      };
     });
   // A per-application Waydroid property (GPU identity, touch compatibility).
   const changeAppSetting = (app, kind, value, success) =>
@@ -1185,10 +1198,16 @@ function Desktop() {
                     compile={compileApps}
                     Button={Button}
                   />
+                  <DeviceIdentity
+                    status={translation?.identity}
+                    busy={busy}
+                    save={saveIdentity}
+                    Button={Button}
+                  />
                 </>
               ) : (
                 <div className="inline-notice">
-                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）和应用预编译。
+                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）、应用预编译和设备身份。
                 </div>
               )}
               <section className="panel settings-panel">

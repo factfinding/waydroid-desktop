@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld(
     cache: (params) => ipcRenderer.invoke("desktop:call", "berberis", params),
     // The ART compilation of the applications: "start" or "cancel".
     dexopt: (action) => ipcRenderer.invoke("desktop:call", "dexopt", { action }),
+    // Device identity overrides {field: value}; applies at the next start.
+    identity: (values) =>
+      ipcRenderer.invoke("desktop:call", "identity", { values }),
     appSetting: (params) =>
       ipcRenderer.invoke("desktop:call", "app-setting", params),
     exportLogs: () => ipcRenderer.invoke("desktop:call", "export-logs", {}),

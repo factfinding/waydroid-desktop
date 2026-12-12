@@ -25,7 +25,7 @@ Helper 的按键映射和共享目录尚未迁移；按应用的窗口大小、G
 Debian VM 的软件渲染路径已验证真实 Canvas、RGB565
 SurfaceView 画面及鼠标/键盘输入，需配套本轮 Android 修复；不是所有应用的兼容保证。
 AOSC OS（loongarch64）安装适配见下文“AOSC OS”；Arch 尚未开放，不能据此宣称跨发行版验证完成。
-应用中心的每个应用都有“应用设置”（翻译、窗口大小、GPU 标识、触屏兼容），全局的翻译设置在“设置”页，见下文。
+应用中心的每个应用都有“应用设置”（翻译、窗口大小、GPU 标识、触屏兼容），全局的翻译设置和设备身份在“设置”页，见下文。
 实际验证与内核兼容性发现见 [验证记录](docs/VALIDATION.md)。
 
 ## 构建与安装
@@ -201,6 +201,37 @@ waydroid-desktop dexopt status
 waydroid-desktop dexopt cancel
 ```
 
+## 设备身份
+
+“设置”页的“设备身份”改写应用读到的品牌、厂商、型号、产品名、设备代号、主板、SoC，
+以及 fingerprint、构建描述、版本号、构建风味、构建类型、构建标签、构建用户和主机。
+留空的项使用镜像自带的值，“恢复镜像默认”清除全部覆盖。“从手机导入”读取一台真实手机的
+`adb shell getprop` 输出，只取上面这些字段，不读取序列号、IMEI 等唯一标识。
+输入框里的灰色文字是 Android 现在报告的值；字段之间互相矛盾时（例如 fingerprint 里的品牌、
+类型、标签或 Android 版本和对应字段不同），页面列出矛盾之处，但不阻止保存。
+
+一个字段同时写入应用可能对比的各分区副本，例如品牌写 `ro.product.brand` 和
+`ro.product.{system,vendor,odm,product,...}.brand`，fingerprint 写 `ro.build.fingerprint` 和
+`ro.{system,vendor,odm,product,bootimage,...}.build.fingerprint`。设置和翻译开关一样保存在
+`waydroid.cfg` 的 `[properties]` 和 `waydroid_base.prop`；Waydroid 每次启动时由它们生成
+`/vendor/waydroid.prop`，init 在所有 `build.prop` 之后加载它，所以覆盖镜像的值。
+`ro.*` 属性每次启动只设一次，保存后重启 Android 生效。
+
+不在这里改的：Android 版本、安全补丁、构建号和增量版本号（保持真实）；`ro.hardware` 和
+`ro.board.platform`（`hw_get_module` 靠 `ro.board.platform=waydroid` 找到 Waydroid 的音频、
+gatekeeper、hwcomposer、memtrack 模块）。主板在这个查找里排在 `ro.board.platform` 之前，
+所以不能填镜像里硬件模块用的名字（`default`、`waydroid`、`radeon` 等）。系统签名证书仍是
+AOSP 的 test key，只改标签不能改变它；硬件密钥证明（Play Integrity 的设备完整性）无法通过。
+
+更换 fingerprint 会改变 PackageManagerService 开机时比较的分区 fingerprint，第一次启动按系统更新处理：
+所有应用的代码缓存（包括 Berberis 的 JIT 缓存）清空重建，启动更慢。换了身份，应用账号可能要求
+重新验证设备，选定后不宜频繁更换。
+
+实现：同一个固定助手的 `identity set [FIELD VALUE]...`：列出的字段被设置，其他字段恢复镜像的值；
+字段、顺序和格式由 `identity.py` 校验。polkit 动作 `identity` 需要管理员授权。翻译状态里带有
+已保存的覆盖、Android 当前报告的值，以及已保存的覆盖是否还没有生效（与本次启动加载的
+`/var/lib/waydroid/waydroid.prop` 比较）。
+
 ## 组件与数据边界
 
 - `doctor.py`：只读能力检测，将缺少运行依赖标为可自动处理。
@@ -211,6 +242,7 @@ waydroid-desktop dexopt cancel
 - `berberis.py`：翻译缓存请求的固定词表、特权助手入口与 JSON 结果校验；状态里附带各应用的 Waydroid 属性
   和应用预编译的结果。
 - `dexopt.py`：应用预编译（ART）：后台运行编译、解析进度和结果、停止。
+- `identity.py`：设备身份的字段、各字段写入的属性、格式校验和状态。
 - `app_props.py`：按应用的窗口大小、GPU 标识和触屏兼容，校验后以 `waydroid prop set` 保存并读回。
 - `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
 - `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。

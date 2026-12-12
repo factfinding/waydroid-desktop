@@ -14,7 +14,7 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-helper</annotate>
   </action>
-  <!-- pkexec selects between these three by the helper's first argument
+  <!-- pkexec selects between these by the helper's first argument
        (exec.argv1, polkit >= 0.114). Reading the cache status is harmless for
        the active desktop user; changing or deleting anything needs an admin.
        Compiling the installed applications with ART (dexopt) is the work
@@ -58,5 +58,20 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">dexopt</annotate>
+  </action>
+  <!-- The device identity (brand, model, fingerprint, ...) Android reports
+       from its next start: an administrator's choice. -->
+  <action id="io.github.factfinding.WaydroidDesktop.identity">
+    <description>Change the Android device identity</description>
+    <description xml:lang="zh_CN">修改 Android 设备身份</description>
+    <message>Changing the device identity Android reports requires administrator authorization.</message>
+    <message xml:lang="zh_CN">修改 Android 报告的设备身份需要管理员授权。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-desktop-berberis</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">identity</annotate>
   </action>
 </policyconfig>

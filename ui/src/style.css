@@ -1807,3 +1807,87 @@ progress {
   color: var(--warning-ink);
   font-size: 10px;
 }
+.identity-group h3 {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+.identity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px 14px;
+  margin-bottom: 18px;
+}
+.identity-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  min-width: 0;
+}
+.identity-grid label small {
+  color: var(--faint);
+  font-size: 9px;
+}
+.identity-grid input {
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 11px;
+  min-width: 0;
+}
+.identity-grid input::placeholder {
+  color: var(--faint);
+}
+.identity-grid label.invalid input {
+  border-color: var(--warning-ink);
+}
+.identity-grid em {
+  font-style: normal;
+  color: var(--warning-ink);
+  font-size: 10px;
+}
+.identity-import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.identity-import code {
+  user-select: text;
+}
+.identity-import textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 8px 9px;
+  font: 10px/1.5 ui-monospace, monospace;
+  resize: vertical;
+}
+.identity-note {
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+.identity-warnings {
+  align-items: flex-start;
+}
+.identity-warnings ul {
+  margin: 0;
+  padding-left: 14px;
+  line-height: 1.7;
+}
+.identity-actions {
+  display: flex;
+  gap: 8px;
+}

@@ -16,7 +16,9 @@ The status also carries the per-application Waydroid settings (GPU identity,
 touch compatibility) read with getprop, so that one call describes every app;
 app_props.py changes them. It also carries the state of the ART compilation of
 the applications (dexopt.py), which the same helper starts and cancels:
-`waydroid-desktop-berberis dexopt status|start|cancel`.
+`waydroid-desktop-berberis dexopt status|start|cancel`, and the device identity
+(identity.py), which the helper saves like the FP settings:
+`waydroid-desktop-berberis identity set [FIELD VALUE]...`.
 """
 
 import json
@@ -25,7 +27,7 @@ import re
 import stat
 import subprocess
 
-from . import dexopt
+from . import dexopt, identity
 
 HELPER = "/usr/libexec/waydroid-desktop-berberis"
 LXC_ATTACH = ("/usr/bin/lxc-attach", "--clear-env", "-P", "/var/lib/waydroid/lxc", "-n", "waydroid", "--")
@@ -55,6 +57,8 @@ NAN_PROPERTY = "berberis.fast_nan"
 ESTIMATE_PROPERTY = "berberis.fast_estimate"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 BASE_PROP = "/var/lib/waydroid/waydroid_base.prop"
+# Generated from BASE_PROP at every session start; init loads it last.
+SESSION_PROP = "/var/lib/waydroid/waydroid.prop"
 # Per-application Waydroid settings the status also reports (app_props.py
 # changes them as the desktop user): GL vendor/renderer, mouse-as-touch and
 # the window size.
@@ -223,20 +227,26 @@ def fp_status(cfg_text):
             "estimate": fz_settings(cfg_text, ESTIMATE_PROPERTY)}
 
 
-def apply_fz(words, state):
-    """Persists one FP setting and, when Android runs, sets the live
-    properties. Apps read them when they start."""
-    value = FZ_CHOICES[words[-1]]
-    names = fp_properties(words)
+def persist(assignments):
+    """Writes (property, value or None to remove) pairs into waydroid.cfg's
+    [properties] and waydroid_base.prop."""
     for path, edit in ((CFG, set_cfg_property), (BASE_PROP, set_prop_line)):
         if not os.path.exists(path):
             raise RuntimeError("找不到 Waydroid 配置：" + path)
         text = read_text(path)
         changed = text
-        for name in names:
+        for name, value in assignments:
             changed = edit(changed, name, value)
         if changed != text:
             replace_file(path, changed)
+
+
+def apply_fz(words, state):
+    """Persists one FP setting and, when Android runs, sets the live
+    properties. Apps read them when they start."""
+    value = FZ_CHOICES[words[-1]]
+    names = fp_properties(words)
+    persist([(name, value) for name in names])
     live = state == "RUNNING"
     if live:
         for name in names:
@@ -325,6 +335,19 @@ def manage(action, params):
     return call(["manage", *ctl_words(action, params)])
 
 
+def set_identity(values):
+    """Saves the device identity overrides {field: value}; the other fields
+    return to the image's values. Applies when Android next starts."""
+    return call(identity.words(values), timeout=60)
+
+
+def identity_status(getprop_text):
+    """identity.status() from the files the helper can read."""
+    cfg = read_text(CFG) if os.path.exists(CFG) else ""
+    session = read_text(SESSION_PROP) if os.path.exists(SESSION_PROP) else ""
+    return identity.status(cfg, session, getprop_text)
+
+
 def compile_apps(action):
     """Starts or cancels the ART compilation of the applications, or reads
     its state: {"dexopt": state or None}."""
@@ -383,6 +406,8 @@ def privileged_main(argv):
     try:
         if argv[:1] == ["dexopt"]:
             return dexopt_main(argv[1:])
+        if argv[:1] == ["identity"]:
+            return identity_main(argv[1:])
         words = helper_words(argv)
         if os.geteuid() != 0:
             raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
@@ -411,6 +436,7 @@ def privileged_main(argv):
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
             if props.returncode == 0:
                 value["app_props"] = app_properties(props.stdout)
+                value["identity"] = identity_status(props.stdout)
             try:
                 value["dexopt"] = dexopt.status()
             except OSError:
@@ -439,4 +465,25 @@ def dexopt_main(argv):
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         message = str(exc) if not isinstance(exc, subprocess.TimeoutExpired) else "Android 没有及时响应"
         print(json.dumps({"error": message}, ensure_ascii=False), flush=True)
+        return 1
+
+
+def identity_main(argv):
+    """`identity set [FIELD VALUE]...` of the privileged helper: persists the
+    overrides like the FP settings. ro.* properties are set once per start,
+    so nothing changes in a running Android."""
+    try:
+        values = identity.parse_words(argv)
+        if os.geteuid() != 0:
+            raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
+        os.environ.clear()
+        os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LANG="C.UTF-8")
+        persist(identity.assignments(values))
+        result = identity_status("")
+        running = container_state() in ("RUNNING", "FROZEN")
+        print(json.dumps({"identity": {"configured": result["configured"], "pending": result["pending"]},
+                          "running": running}, ensure_ascii=False), flush=True)
+        return 0
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), flush=True)
         return 1

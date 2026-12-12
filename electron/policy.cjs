@@ -18,6 +18,7 @@ const METHODS = new Set([
   "berberis",
   "app-setting",
   "dexopt",
+  "identity",
 ]);
 const READS = new Set([
   "snapshot",
@@ -106,6 +107,47 @@ function validateAppSetting(params) {
   } else throw new Error("无效的应用设置类型");
 }
 
+// The device identity overrides (identity.py checks each field's format):
+// known fields, printable ASCII without "%", at most 200 characters.
+const IDENTITY_FIELDS = new Set([
+  "brand",
+  "manufacturer",
+  "model",
+  "name",
+  "device",
+  "board",
+  "soc_manufacturer",
+  "soc_model",
+  "fingerprint",
+  "description",
+  "display_id",
+  "flavor",
+  "type",
+  "tags",
+  "user",
+  "host",
+]);
+
+function validateIdentity(params) {
+  const values = params.values;
+  if (
+    Object.keys(params).join(",") !== "values" ||
+    !values ||
+    typeof values !== "object" ||
+    Array.isArray(values)
+  )
+    throw new Error("无效的设备身份参数");
+  for (const [field, value] of Object.entries(values)) {
+    if (!IDENTITY_FIELDS.has(field)) throw new Error("无效的设备身份字段");
+    if (
+      typeof value !== "string" ||
+      value.length > 200 ||
+      !/^[\x20-\x24\x26-\x7e]*$/.test(value)
+    )
+      throw new Error("无效的设备身份");
+  }
+}
+
 function trustedFrame(frame, window) {
   return Boolean(
     frame &&
@@ -149,6 +191,7 @@ function validate(method, params) {
     throw new Error("无效的 Android 包名");
   if (method === "berberis") validateBerberis(params);
   if (method === "app-setting") validateAppSetting(params);
+  if (method === "identity") validateIdentity(params);
   // The renderer chooses software rendering and whether to use downloaded
   // images; the folder itself comes from the main process's dialog.
   if (
