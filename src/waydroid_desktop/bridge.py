@@ -190,6 +190,12 @@ class Service:
         if method == "berberis-status":
             self.require_boot()
             return berberis.status()
+        if method == "identity-status":
+            # The saved device identity, from world-readable files: it can be
+            # set before Android starts, without authorization to read it.
+            if params:
+                raise ValueError("无效操作")
+            return berberis.identity_status("")
         if method == "berberis":
             self.require_boot()
             action = params.get("action")

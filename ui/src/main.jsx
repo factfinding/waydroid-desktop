@@ -180,6 +180,10 @@ function Desktop() {
   // through the status helper while the app center or the settings show it.
   const [translation, setTranslation] = useState(null);
   const [translationError, setTranslationError] = useState("");
+  // The saved device identity without Android (identity-status): the panel
+  // is usable before Android starts; translation.identity adds what the
+  // running Android reports.
+  const [savedIdentity, setSavedIdentity] = useState(null);
   const translationLoading = useRef(false);
   const [selectedApp, setSelectedApp] = useState(null);
   const [showPackages, setShowPackages] = useState(false);
@@ -320,6 +324,19 @@ function Desktop() {
     }
   }, []);
 
+  const loadIdentity = useCallback(async () => {
+    if (!api) return;
+    try {
+      setSavedIdentity(await api.identityStatus());
+    } catch {
+      setSavedIdentity(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (page === "settings") loadIdentity();
+  }, [boot, page, loadIdentity]);
+
   useEffect(() => {
     if (!boot) {
       setTranslation(null);
@@ -426,7 +443,7 @@ function Desktop() {
         await api.gpuIdentity(change.gpu);
         done.push("GPU 标识在应用下次启动时生效");
       }
-      await loadTranslation();
+      await Promise.all([loadTranslation(), loadIdentity()]);
       return { message: `已保存：${done.join("，")}` };
     });
   // A per-application Waydroid property (GPU identity, touch compatibility).
@@ -1203,19 +1220,20 @@ function Desktop() {
                     compile={compileApps}
                     Button={Button}
                   />
-                  <DeviceIdentity
-                    status={translation?.identity}
-                    gpuGlobal={translation?.app_props?.gpu_identity_global}
-                    busy={busy}
-                    save={saveIdentity}
-                    Button={Button}
-                  />
                 </>
               ) : (
                 <div className="inline-notice">
-                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）、应用预编译和设备身份。
+                  <CircleHelp size={17} /> 启动 Android 后可以管理翻译设置（预编译和浮点精度）和应用预编译。
                 </div>
               )}
+              <DeviceIdentity
+                status={(boot && translation?.identity) || savedIdentity}
+                android={Boolean(boot && translation?.app_props)}
+                gpuGlobal={translation?.app_props?.gpu_identity_global}
+                busy={busy}
+                save={saveIdentity}
+                Button={Button}
+              />
               <section className="panel settings-panel">
                 <div className="panel-heading">
                   <div>

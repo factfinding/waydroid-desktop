@@ -19,6 +19,7 @@ const METHODS = new Set([
   "app-setting",
   "dexopt",
   "identity",
+  "identity-status",
   "gpu-identity",
 ]);
 const READS = new Set([
@@ -27,6 +28,7 @@ const READS = new Set([
   "settings",
   "logs",
   "berberis-status",
+  "identity-status",
 ]);
 const PACKAGE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 // Translation-cache requests: a fixed action vocabulary with enumerated values.
@@ -213,7 +215,10 @@ function validate(method, params) {
       Object.values(params).some((value) => typeof value !== "boolean"))
   )
     throw new Error("无效的安装参数");
-  if (method === "berberis-status" && Object.keys(params).length)
+  if (
+    (method === "berberis-status" || method === "identity-status") &&
+    Object.keys(params).length
+  )
     throw new Error("无效操作");
   // The ART compilation of the applications: start or cancel, nothing else.
   if (

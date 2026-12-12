@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { assetPath, trustedFrame, validate } = require("../electron/policy.cjs");
+const { READS, assetPath, trustedFrame, validate } = require("../electron/policy.cjs");
 
 test("only bundled assets are readable through the custom scheme", () => {
   assert.equal(
@@ -214,4 +214,10 @@ test("partition values and the device-wide GPU identity are checked", () => {
     assert.doesNotThrow(() => validate("gpu-identity", { value }), value);
   for (const params of [{}, { value: "mali" }, { value: 1 }, { value: "", package: "com.a.b" }])
     assert.throws(() => validate("gpu-identity", params), JSON.stringify(params));
+});
+test("the saved identity is a read without parameters", () => {
+  assert.ok(READS.has("identity-status"));
+  assert.doesNotThrow(() => validate("identity-status", {}));
+  assert.throws(() => validate("identity-status", { full: true }));
+  assert.ok(!READS.has("identity"));
 });

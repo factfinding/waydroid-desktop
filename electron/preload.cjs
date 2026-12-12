@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld(
     // Device identity overrides {field: value}; applies at the next start.
     identity: (values, props) =>
       ipcRenderer.invoke("desktop:call", "identity", { values, props: props || {} }),
+    // The saved device identity, also while Android is stopped.
+    identityStatus: () => ipcRenderer.invoke("desktop:call", "identity-status", {}),
     // The device-wide GPU identity for apps without their own setting.
     gpuIdentity: (value) =>
       ipcRenderer.invoke("desktop:call", "gpu-identity", { value }),

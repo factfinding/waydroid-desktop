@@ -207,7 +207,9 @@ waydroid-desktop dexopt cancel
 “设置”页的“设备身份”改写应用读到的品牌、厂商、型号、产品名、设备代号、主板、SoC，
 以及 fingerprint、构建描述、版本号、构建风味、构建类型、构建标签、构建用户和主机，
 还有没有单独设置的应用读到的 GPU。
-留空的项使用镜像自带的值，“恢复镜像默认”清除全部覆盖和全局 GPU 标识。“从手机导入”读取一台真实手机的
+留空的项使用镜像自带的值，“恢复镜像默认”清除全部覆盖和全局 GPU 标识。
+Android 没有运行时也能设置身份（下次启动时生效，免得先启动再重启）；全局 GPU 标识是 Android 的
+属性，要在 Android 运行时设置。“从手机导入”读取一台真实手机的
 `adb shell getprop` 输出，只取上面这些字段，不读取序列号、IMEI 等唯一标识。
 输入框里的灰色文字是 Android 现在报告的值；字段之间互相矛盾时（例如 fingerprint 里的品牌、
 类型、标签或 Android 版本和对应字段不同），页面列出矛盾之处，但不阻止保存。
@@ -263,7 +265,8 @@ RADV 在应用没有自己的值时读全局值）。
 
 实现：同一个固定助手的 `identity set [FIELD VALUE]... [PROPERTY VALUE]...`：列出的字段被设置，
 列出的分区属性替换该字段的对应副本，其他都恢复镜像的值；字段、分区属性、顺序和格式由
-`identity.py` 校验。polkit 动作 `identity` 需要管理员授权。翻译状态里带有
+`identity.py` 校验。已保存的身份由桥接进程直接读取（`identity-status`，`waydroid.cfg` 和
+`waydroid.prop` 对所有用户可读），不需要 Android 运行或授权。polkit 动作 `identity` 需要管理员授权。翻译状态里带有
 已保存的覆盖、Android 当前报告的值，以及已保存的覆盖是否还没有生效（与本次启动加载的
 `/var/lib/waydroid/waydroid.prop` 比较）。
 

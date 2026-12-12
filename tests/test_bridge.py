@@ -205,6 +205,15 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.service.dispatch("identity", params)
 
+    def test_the_saved_identity_is_read_without_android(self):
+        saved = {"configured": {"brand": "Example"}, "partitions": {}, "current": {}, "pending": True, "release": ""}
+        with patch.object(bridge.runtime, "status", return_value={"boot": None, "container": "STOPPED"}), \
+                patch.object(bridge.berberis, "identity_status", return_value=saved) as status:
+            self.assertEqual(self.service.dispatch("identity-status", {}), saved)
+            status.assert_called_once_with("")
+            with self.assertRaises(ValueError):
+                self.service.dispatch("identity-status", {"full": True})
+
     def test_the_device_wide_gpu_identity_needs_a_running_android(self):
         with patch.object(bridge.runtime, "status", return_value={"boot": True, "container": "RUNNING"}), \
                 patch.object(bridge.app_props, "apply_global_gpu", return_value={"value": "mali-g710"}) as apply:

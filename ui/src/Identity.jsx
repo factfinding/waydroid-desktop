@@ -22,10 +22,12 @@ import {
 // The device identity Android reports (identity.py): saved overrides of the
 // product and build strings, applied when Android next starts, and the
 // device-wide GPU identity (app_props.py), applied when an app next starts.
-export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
+// The identity can be set while Android is stopped; the GPU identity is an
+// Android property and needs `android` (running, its properties read).
+export function DeviceIdentity({ status, android, gpuGlobal, busy, save, Button }) {
   const configured = status?.configured;
   const savedPartitions = status?.partitions || {};
-  const savedGpu = gpuGlobal || "";
+  const savedGpu = android ? gpuGlobal || "" : "";
   const current = status?.current || {};
   const [draft, setDraft] = useState(() => identityDraft(configured));
   const [partitions, setPartitions] = useState(savedPartitions);
@@ -35,27 +37,30 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
   const [pasted, setPasted] = useState("");
   const [imported, setImported] = useState("");
   // The status is polled; only a change of the saved values replaces the form.
-  const savedKey = useRef(JSON.stringify([configured || {}, savedPartitions, savedGpu]));
+  // The GPU is read once Android runs, which leaves identity edits alone.
+  const savedKey = useRef(JSON.stringify([configured || {}, savedPartitions]));
   useEffect(() => {
-    const key = JSON.stringify([configured || {}, savedPartitions, savedGpu]);
+    const key = JSON.stringify([configured || {}, savedPartitions]);
     if (key === savedKey.current) return;
     savedKey.current = key;
     setDraft(identityDraft(configured));
     setPartitions(savedPartitions);
+    setImported("");
+  }, [configured, savedPartitions]);
+  useEffect(() => {
     setGpu(savedGpu);
     setCustomGpu(false);
-    setImported("");
-  }, [configured, savedPartitions, savedGpu]);
+  }, [savedGpu]);
 
   if (!status) return null;
   const errors = Object.fromEntries(IDENTITY_FIELDS.map((field) => [field, fieldError(field, draft[field])]));
   const choice = gpuChoice(gpu);
   const gpuMode = customGpu ? "custom" : choice.mode === "native" ? "" : choice.mode;
-  const gpuError = gpuMode === "custom" ? customGpuError(choice.vendor, choice.renderer) : "";
+  const gpuError = android && gpuMode === "custom" ? customGpuError(choice.vendor, choice.renderer) : "";
   const invalid = Object.values(errors).some(Boolean) || Boolean(gpuError);
   const identityChanged =
     !sameIdentity(draft, identityDraft(configured)) || !samePartitions(partitions, savedPartitions);
-  const gpuChanged = gpu !== savedGpu;
+  const gpuChanged = android && gpu !== savedGpu;
   const overridden = IDENTITY_FIELDS.some((field) => configured?.[field]) || Object.keys(savedPartitions).length > 0;
   const warnings = identityWarnings(draft, current, status.release);
   const preset = matchingPreset(draft, partitions);
@@ -88,7 +93,7 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
       props,
       gpu: gpuValue,
       identityChanged: !sameIdentity(values, identityDraft(configured)) || !samePartitions(props, savedPartitions),
-      gpuChanged: gpuValue !== savedGpu,
+      gpuChanged: android && gpuValue !== savedGpu,
     };
   }
 
@@ -111,7 +116,8 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
       </div>
       {status.pending && (
         <div className="inline-notice warning">
-          <TriangleAlert size={17} /> 已保存的设备身份还没有生效，重启 Android 后生效。
+          <TriangleAlert size={17} />
+          {android ? " 已保存的设备身份还没有生效，重启 Android 后生效。" : " 已保存的设备身份在下次启动 Android 时生效。"}
         </div>
       )}
       {pasting && (
@@ -167,7 +173,7 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
                     value={draft[field]}
                     maxLength={200}
                     spellCheck={false}
-                    placeholder={current[field] || "（空）"}
+                    placeholder={current[field] || (android ? "（空）" : "镜像默认")}
                     onChange={(e) => {
                       setDraft({ ...draft, [field]: e.target.value });
                       setPartitions(dropPartitions(partitions, field));
@@ -193,16 +199,24 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
             没有单独设置 GPU 标识的应用使用这里的值，OpenGL ES 和 Vulkan 报告同一个身份。
             在应用设置里单独设置过的应用（例如原神）不受影响；Android 自带的应用始终使用真实 GPU。
           </p>
-          <Segmented
-            label="全局 GPU 标识"
-            value={gpuMode}
-            options={GLOBAL_GPU_CHOICES}
-            onChange={(mode) => {
-              setCustomGpu(mode === "custom");
-              setGpu(mode === "custom" ? customGpuValue(choice.vendor || "", choice.renderer || "") : mode);
-            }}
-          />
-          {gpuMode === "custom" && (
+          {!android && (
+            <div className="inline-notice">
+              <CircleHelp size={17} /> GPU 标识保存在 Android 里，启动 Android 后在这里设置。
+              {preset && ` ${preset.label} 的 GPU 是 ${gpuLabel(preset.gpu)}。`}
+            </div>
+          )}
+          {android && (
+            <Segmented
+              label="全局 GPU 标识"
+              value={gpuMode}
+              options={GLOBAL_GPU_CHOICES}
+              onChange={(mode) => {
+                setCustomGpu(mode === "custom");
+                setGpu(mode === "custom" ? customGpuValue(choice.vendor || "", choice.renderer || "") : mode);
+              }}
+            />
+          )}
+          {android && gpuMode === "custom" && (
             <div className="gpu-custom identity-gpu-custom">
               <label>
                 <span>厂商</span>
@@ -237,7 +251,9 @@ export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
           </div>
         )}
         <div className="subtle-note">
-          <CircleHelp size={15} /> 灰色文字是 Android 现在报告的值。更换 Fingerprint 后，第一次启动会按系统更新处理：
+          <CircleHelp size={15} />{" "}
+          {android ? "灰色文字是 Android 现在报告的值。" : "Android 没有运行，留空的项使用镜像自带的值。"}
+          更换 Fingerprint 后，第一次启动会按系统更新处理：
           所有应用的代码缓存（包括翻译缓存）会清空重建，启动更慢。换身份后，账号可能要求重新验证设备。
         </div>
         <div className="settings-actions">
