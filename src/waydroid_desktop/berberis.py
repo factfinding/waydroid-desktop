@@ -18,7 +18,7 @@ app_props.py changes them. It also carries the state of the ART compilation of
 the applications (dexopt.py), which the same helper starts and cancels:
 `waydroid-desktop-berberis dexopt status|start|cancel`, and the device identity
 (identity.py), which the helper saves like the FP settings:
-`waydroid-desktop-berberis identity set [FIELD VALUE]...`.
+`waydroid-desktop-berberis identity set [FIELD VALUE]... [PROPERTY VALUE]...`.
 """
 
 import json
@@ -63,6 +63,7 @@ SESSION_PROP = "/var/lib/waydroid/waydroid.prop"
 # changes them as the desktop user): GL vendor/renderer, mouse-as-touch and
 # the window size.
 GPU_IDENTITY_PREFIX = "persist.waydroid.gpu_identity."
+GPU_IDENTITY_GLOBAL = "persist.waydroid.gpu_identity"
 TOUCH_PREFIX = "persist.waydroid.fake_touch."
 TOUCH_LEGACY = "persist.waydroid.fake_touch"
 WINDOW_SIZE_PREFIX = "persist.waydroid.window_size."
@@ -261,7 +262,7 @@ def app_properties(output):
     """The per-application GPU identity, touch and window size settings in
     `getprop` output, with the image's capabilities and the legacy touch
     list."""
-    result = {"gpu_identity": {}, "touch": {}, "touch_legacy": "", "window_size": {},
+    result = {"gpu_identity": {}, "gpu_identity_global": "", "touch": {}, "touch_legacy": "", "window_size": {},
               "capabilities": {"gpu_identity": False, "touch": False, "window_size": False}}
     for line in output.splitlines():
         match = GETPROP_LINE.fullmatch(line.strip())
@@ -276,6 +277,8 @@ def app_properties(output):
             result["capabilities"]["window_size"] = value == "1"
         elif key == TOUCH_LEGACY:
             result["touch_legacy"] = value
+        elif key == GPU_IDENTITY_GLOBAL:
+            result["gpu_identity_global"] = value
         elif key.startswith(GPU_IDENTITY_PREFIX):
             package = key[len(GPU_IDENTITY_PREFIX):]
             if PACKAGE.fullmatch(package) and value:
@@ -335,10 +338,11 @@ def manage(action, params):
     return call(["manage", *ctl_words(action, params)])
 
 
-def set_identity(values):
-    """Saves the device identity overrides {field: value}; the other fields
-    return to the image's values. Applies when Android next starts."""
-    return call(identity.words(values), timeout=60)
+def set_identity(values, props=None):
+    """Saves the device identity overrides {field: value} and partition
+    values {property: value}; everything else returns to the image's values.
+    Applies when Android next starts."""
+    return call(identity.words(values, props), timeout=60)
 
 
 def identity_status(getprop_text):
@@ -473,15 +477,15 @@ def identity_main(argv):
     overrides like the FP settings. ro.* properties are set once per start,
     so nothing changes in a running Android."""
     try:
-        values = identity.parse_words(argv)
+        values, props = identity.parse_words(argv)
         if os.geteuid() != 0:
             raise RuntimeError("请通过桌面程序的授权提示或 sudo 执行")
         os.environ.clear()
         os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LANG="C.UTF-8")
-        persist(identity.assignments(values))
+        persist(identity.assignments(values, props))
         result = identity_status("")
         running = container_state() in ("RUNNING", "FROZEN")
-        print(json.dumps({"identity": {"configured": result["configured"], "pending": result["pending"]},
+        print(json.dumps({"identity": {key: result[key] for key in ("configured", "partitions", "pending")},
                           "running": running}, ensure_ascii=False), flush=True)
         return 0
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:

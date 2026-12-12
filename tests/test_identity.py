@@ -49,17 +49,29 @@ class IdentityFieldTests(unittest.TestCase):
     def test_words_round_trip(self):
         argv = identity.words(PHONE)
         self.assertEqual(argv[:4], ["identity", "set", "brand", "Example"])
-        self.assertEqual(identity.parse_words(argv[1:]), PHONE)
+        self.assertEqual(identity.parse_words(argv[1:]), (PHONE, {}))
         # Empty fields are left out: the image's value returns.
         partial = identity.words({"model": "EX-2000 Pro", "brand": "Example", "host": ""})
         self.assertEqual(partial, ["identity", "set", "brand", "Example", "model", "EX-2000 Pro"])
         self.assertEqual(identity.words({}), ["identity", "set"])
-        self.assertEqual(identity.parse_words(["set"]), {})
+        self.assertEqual(identity.parse_words(["set"]), ({}, {}))
+        # Partition values follow the fields, by property name.
+        partitions = {"ro.vendor.build.fingerprint": "Example/vendor/vendor:14/UKQ1.240624.001/1:user/release-keys",
+                      "ro.product.system.model": "Generic System"}
+        argv = identity.words({"brand": "Example"}, partitions)
+        self.assertEqual(argv, ["identity", "set", "brand", "Example",
+                                "ro.product.system.model", "Generic System",
+                                "ro.vendor.build.fingerprint", partitions["ro.vendor.build.fingerprint"]])
+        self.assertEqual(identity.parse_words(argv[1:]), ({"brand": "Example"}, partitions))
 
     def test_helper_argv_is_strict(self):
         for argv in ([], ["reset"], ["set", "brand"], ["set", "model", "A", "brand", "B"],
                      ["set", "brand", "A", "brand", "B"], ["set", "serial", "123"],
-                     ["set", "brand", ""], ["set", "brand", "A", "extra"]):
+                     ["set", "brand", ""], ["set", "brand", "A", "extra"],
+                     ["set", "ro.product.system.model", "A", "brand", "B"],
+                     ["set", "ro.vendor.build.tags", "a", "ro.product.system.model", "A"],
+                     ["set", "ro.product.brand", "A"], ["set", "ro.serialno", "A"],
+                     ["set", "ro.vendor.build.fingerprint", "not a fingerprint"]):
             with self.assertRaises(ValueError, msg=argv):
                 identity.parse_words(argv)
 
@@ -88,6 +100,20 @@ class IdentityFieldTests(unittest.TestCase):
         self.assertIsNone(pairs["ro.build.fingerprint"])
         self.assertIsNone(pairs["ro.product.model"])
 
+    def test_partition_values_replace_their_copy(self):
+        pairs = dict(identity.assignments({"brand": "Example", "model": "EX-2000 Pro"},
+                                          {"ro.product.system.model": "Generic System",
+                                           "ro.product.vendor.brand": ""}))
+        self.assertEqual(pairs["ro.product.model"], "EX-2000 Pro")
+        self.assertEqual(pairs["ro.product.vendor.model"], "EX-2000 Pro")
+        self.assertEqual(pairs["ro.product.system.model"], "Generic System")
+        self.assertEqual(pairs["ro.product.vendor.brand"], "Example")
+        self.assertEqual(identity.PARTITION_PROPS["ro.build.product"], "device")
+        for props in ({"ro.product.brand": "A"}, {"ro.serialno": "A"}, ["ro.product.system.model"],
+                      {"ro.product.system.device": "two words"}):
+            with self.assertRaises(ValueError, msg=props):
+                identity.validate_props(props)
+
     def test_status_compares_saved_and_loaded_overrides(self):
         getprop = ("[ro.product.brand]: [XIAOMI]\n[ro.build.type]: [userdebug]\n"
                    "[ro.build.version.release]: [16]\n[ro.product.board]: []\n")
@@ -101,8 +127,12 @@ class IdentityFieldTests(unittest.TestCase):
         pending = identity.status(saved, BASE, getprop)
         self.assertTrue(pending["pending"])
         self.assertEqual(pending["configured"]["brand"], "Example")
-        loaded = identity.status(saved, BASE + "ro.product.brand=Example\n", getprop)
+        self.assertEqual(pending["partitions"], {})
+        loaded = identity.status(saved, BASE + "ro.product.brand=Example\nro.product.vendor.brand=Example\n", getprop)
         self.assertFalse(loaded["pending"])
+        self.assertTrue(identity.status(saved, BASE + "ro.product.brand=Example\n", getprop)["pending"])
+        generic = saved + "ro.product.system.brand = generic\n"
+        self.assertEqual(identity.status(generic, "", "")["partitions"], {"ro.product.system.brand": "generic"})
         # Removed but still loaded by the running start.
         self.assertTrue(identity.status(CFG, BASE + "ro.product.brand=Example\n", getprop)["pending"])
 
@@ -129,6 +159,12 @@ class IdentityHelperTests(unittest.TestCase):
                 self.assertTrue(cfg_text.startswith(CFG))
                 self.assertTrue(base_text.startswith(BASE))
                 self.assertEqual(identity.status(cfg_text, "", "")["configured"], PHONE)
+                berberis.persist(identity.assignments(PHONE, {"ro.product.system.model": "Generic System"}))
+                self.assertIn("ro.product.system.model=Generic System\n", base.read_text())
+                self.assertIn("ro.product.vendor.model=EX-2000 Pro\n", base.read_text())
+                saved = identity.status(cfg.read_text(), "", "")
+                self.assertEqual(saved["partitions"], {"ro.product.system.model": "Generic System"})
+                self.assertEqual(saved["configured"], PHONE)
                 berberis.persist(identity.assignments({"brand": "Example"}))
                 self.assertEqual(identity.status(cfg.read_text(), "", "")["configured"]["model"], None)
                 self.assertNotIn("ro.product.vendor.model", base.read_text())
@@ -145,9 +181,11 @@ class IdentityHelperTests(unittest.TestCase):
                     patch.object(berberis, "container_state", return_value="RUNNING"), \
                     patch.object(berberis.os.environ, "clear"), patch.object(berberis.os.environ, "update"), \
                     patch("builtins.print") as output:
-                self.assertEqual(berberis.privileged_main(["identity", "set", "brand", "Example"]), 0)
+                self.assertEqual(berberis.privileged_main(["identity", "set", "brand", "Example",
+                                                           "ro.product.system.brand", "generic"]), 0)
                 result = json.loads(output.call_args[0][0])
                 self.assertEqual(result["identity"]["configured"]["brand"], "Example")
+                self.assertEqual(result["identity"]["partitions"], {"ro.product.system.brand": "generic"})
                 self.assertTrue(result["identity"]["pending"])
                 self.assertTrue(result["running"])
                 self.assertEqual(berberis.privileged_main(["identity", "set", "brand", "50%"]), 1)
@@ -165,6 +203,10 @@ class IdentityHelperTests(unittest.TestCase):
         with patch.object(berberis, "call", return_value={"identity": {}}) as call:
             berberis.set_identity({"brand": "Example", "model": ""})
         call.assert_called_once_with(["identity", "set", "brand", "Example"], timeout=60)
+        with patch.object(berberis, "call", return_value={"identity": {}}) as call:
+            berberis.set_identity({"brand": "Example"}, {"ro.product.system.brand": "generic"})
+        call.assert_called_once_with(["identity", "set", "brand", "Example", "ro.product.system.brand", "generic"],
+                                     timeout=60)
         with self.assertRaises(ValueError):
             berberis.set_identity({"brand": "a%b"})
 

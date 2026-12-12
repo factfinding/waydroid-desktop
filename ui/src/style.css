@@ -1891,3 +1891,44 @@ progress {
   display: flex;
   gap: 8px;
 }
+.identity-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.identity-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 8px;
+  text-align: left;
+}
+.identity-preset strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+.identity-preset span,
+.identity-preset small {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.identity-preset.selected {
+  border-color: var(--green);
+  background: var(--soft);
+}
+.identity-group h3 svg {
+  vertical-align: -2px;
+}
+.identity-gpu-custom {
+  margin-top: 12px;
+}
+.identity-group .segmented {
+  margin-bottom: 4px;
+}

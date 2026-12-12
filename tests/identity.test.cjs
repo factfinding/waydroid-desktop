@@ -98,3 +98,46 @@ test("the form follows the saved overrides", async () => {
   assert.ok(sameIdentity(draft, { brand: "Example" }));
   assert.ok(!sameIdentity(draft, {}));
 });
+
+test("the presets are real, consistent Android 16 identities", async () => {
+  const m = await import("../ui/src/identity.mjs");
+  const { customGpuError, gpuChoice } = await import("../ui/src/appsettings.mjs");
+  assert.ok(m.IDENTITY_PRESETS.length >= 5);
+  for (const preset of m.IDENTITY_PRESETS) {
+    const { draft, partitions, gpu } = m.presetState(preset);
+    for (const field of m.IDENTITY_FIELDS) assert.equal(m.fieldError(field, draft[field]), "", `${preset.id} ${field}`);
+    for (const field of ["brand", "model", "device", "fingerprint", "type", "tags"])
+      assert.ok(draft[field], `${preset.id} ${field}`);
+    assert.match(draft.fingerprint, /:16\//, preset.id);
+    assert.equal(draft.tags, "release-keys");
+    assert.deepEqual(m.identityWarnings(draft, {}, "16"), [], preset.id);
+    for (const [prop, value] of Object.entries(partitions)) {
+      const field = m.partitionField(prop);
+      assert.ok(field, `${preset.id} ${prop}`);
+      assert.equal(m.fieldError(field, value), "", `${preset.id} ${prop}`);
+      assert.notEqual(value, draft[field], `${preset.id} ${prop} repeats its field`);
+    }
+    const choice = gpuChoice(gpu);
+    assert.ok(choice.mode && choice.mode !== "native", preset.id);
+    if (choice.mode === "custom") assert.equal(customGpuError(choice.vendor, choice.renderer), "", preset.id);
+    assert.match(preset.source, /^github\.com\/[^ ]+ \(.+-user-16-.+-release-keys\)$/, preset.id);
+    assert.equal(m.matchingPreset(draft, partitions)?.id, preset.id);
+  }
+});
+
+test("partition values follow an edited field", async () => {
+  const m = await import("../ui/src/identity.mjs");
+  assert.equal(m.partitionField("ro.product.system.model"), "model");
+  assert.equal(m.partitionField("ro.build.product"), "device");
+  assert.equal(m.partitionField("ro.vendor.build.fingerprint"), "fingerprint");
+  assert.equal(m.partitionField("ro.odm_dlkm.build.tags"), "tags");
+  assert.equal(m.partitionField("ro.product.model"), null);
+  assert.equal(m.partitionField("ro.serialno"), null);
+  const partitions = { "ro.product.system.model": "Generic System", "ro.vendor.build.fingerprint": "x" };
+  assert.deepEqual(m.dropPartitions(partitions, "model"), { "ro.vendor.build.fingerprint": "x" });
+  assert.ok(m.samePartitions(partitions, { ...partitions }));
+  assert.ok(!m.samePartitions(partitions, {}));
+  const pixel = m.IDENTITY_PRESETS.find((preset) => preset.id === "pixel-9-pro");
+  const state = m.presetState(pixel);
+  assert.equal(m.matchingPreset({ ...state.draft, model: "Pixel 9" }, state.partitions), undefined);
+});

@@ -196,11 +196,28 @@ class BridgeTests(unittest.TestCase):
         result = {"identity": {"configured": {"brand": "Example", "model": None}, "pending": True}, "running": True}
         with patch.object(bridge.berberis, "set_identity", return_value=result) as save:
             self.assertEqual(self.service.dispatch("identity", {"values": {"brand": "Example"}}), result)
-        save.assert_called_once_with({"brand": "Example"})
+        save.assert_called_once_with({"brand": "Example"}, None)
+        with patch.object(bridge.berberis, "set_identity", return_value=result) as save:
+            self.service.dispatch("identity", {"values": {}, "props": {"ro.product.system.brand": "generic"}})
+        save.assert_called_once_with({}, {"ro.product.system.brand": "generic"})
         self.assertEqual(self.service.history[-1], "设备身份：覆盖 brand")
         for params in ({}, {"values": {}, "extra": 1}):
             with self.assertRaises(ValueError):
                 self.service.dispatch("identity", params)
+
+    def test_the_device_wide_gpu_identity_needs_a_running_android(self):
+        with patch.object(bridge.runtime, "status", return_value={"boot": True, "container": "RUNNING"}), \
+                patch.object(bridge.app_props, "apply_global_gpu", return_value={"value": "mali-g710"}) as apply:
+            self.service.dispatch("gpu-identity", {"value": "mali-g710"})
+            apply.assert_called_once_with("mali-g710")
+            with self.assertRaises(ValueError):
+                self.service.dispatch("gpu-identity", {"value": "mali-g710", "package": "com.a.b"})
+        self.assertEqual(self.service.history[-1], "全局 GPU 标识：mali-g710")
+        with patch.object(bridge.runtime, "status", return_value={"boot": None, "container": "STOPPED"}), \
+                patch.object(bridge.app_props, "apply_global_gpu") as apply:
+            with self.assertRaises(RuntimeError):
+                self.service.dispatch("gpu-identity", {"value": "mali-g710"})
+            apply.assert_not_called()
 
     PAUSED = {"session": "RUNNING", "boot": None, "container": "FROZEN"}
 

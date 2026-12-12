@@ -205,11 +205,19 @@ class Service:
             return result
         if method == "identity":
             # Saved for the next Android start; Android need not run.
-            if set(params) != {"values"}:
+            if set(params) not in ({"values"}, {"values", "props"}):
                 raise ValueError("无效的设备身份参数")
-            result = berberis.set_identity(params["values"])
+            result = berberis.set_identity(params["values"], params.get("props"))
             fields = [field for field, value in (result.get("identity") or {}).get("configured", {}).items() if value]
             self.log("设备身份：" + ("覆盖 " + "、".join(fields) if fields else "恢复镜像默认"))
+            return result
+        if method == "gpu-identity":
+            # The device-wide GPU identity; apps read it when they start.
+            self.require_boot()
+            if set(params) != {"value"}:
+                raise ValueError("无效的 GPU 标识参数")
+            result = app_props.apply_global_gpu(params["value"])
+            self.log(f"全局 GPU 标识：{result['value'] or '真实 GPU'}")
             return result
         if method == "app-setting":
             self.require_boot()

@@ -7,12 +7,17 @@ administrator authorization) and read back before success is reported. An
 application reads them when it next starts. The values follow the contracts
 of the paired image (the same as waydroid-helper's):
 
-- persist.waydroid.gpu_identity.<package>: empty (Mesa's compatibility rules),
-  native (the real GPU's strings), mali-g710, mali-g77, adreno-750, or
+- persist.waydroid.gpu_identity.<package>: empty (follow the device-wide
+  persist.waydroid.gpu_identity, else Mesa's compatibility rules), native (the
+  real GPU's strings), mali-g710, mali-g77, adreno-750, or
   custom:<vendor>|<renderer>. Mesa reports it as the GL vendor and renderer,
   and the v0.3.0 images' RADV as the Vulkan device name, with ARM's or
   Qualcomm's vendor and driver IDs for those vendors. Needs
   ro.waydroid.gpu_identity_per_app=1.
+- persist.waydroid.gpu_identity: the device-wide GPU identity (same values;
+  empty is the real GPU) for apps without their own setting, except Android's
+  own UI (com.android.*, org.lineageos.*). Needs the Mesa of 2026-12-12 or
+  later, whose GL drivers and RADV fall back to it.
 - persist.waydroid.fake_touch.<package>: empty (follow the legacy
   persist.waydroid.fake_touch list), 1 (mouse input becomes touch input) or 0.
   Needs ro.waydroid.fake_touch_per_app=1.
@@ -32,6 +37,7 @@ PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 PREFIXES = {"gpu": "persist.waydroid.gpu_identity.", "touch": "persist.waydroid.fake_touch.",
             "window": "persist.waydroid.window_size."}
 GPU_PRESETS = ("", "native", "mali-g710", "mali-g77", "adreno-750")
+GPU_GLOBAL = "persist.waydroid.gpu_identity"
 TOUCH_VALUES = ("", "0", "1")
 MAX_VALUE = 91  # Android PROP_VALUE_MAX less the terminator.
 PRINTABLE = re.compile(r"[\x20-\x7b\x7d\x7e]+")  # Printable ASCII without '|'.
@@ -80,6 +86,17 @@ def read(key):
     output = user_command(["prop", "get", key])
     return "\n".join(line for line in output.splitlines()
                      if not line.startswith("[gbinder]")).strip()
+
+
+def apply_global_gpu(value):
+    """Sets the device-wide GPU identity ("" for the real GPU)."""
+    value = validate("gpu", value)
+    if value == "native":
+        value = ""
+    user_command(["prop", "set", GPU_GLOBAL, value])
+    if read(GPU_GLOBAL) != value:
+        raise RuntimeError("Android 没有保存这个设置，请确认 Android 正在运行后重试")
+    return {"kind": "gpu-global", "value": value, "property": GPU_GLOBAL}
 
 
 def apply(package, kind, value):

@@ -9,6 +9,7 @@ import {
   customWindowError,
   customWindowValue,
   gpuChoice,
+  gpuLabel,
   touchState,
   windowChoice,
 } from "./appsettings.mjs";
@@ -233,6 +234,12 @@ export default function AppSettings({
               onSetting("gpu", mode, "GPU 标识已保存，完全退出并重新打开应用后生效");
             }}
           />
+          {gpuMode === "" && !gpuUnavailable && (
+            <p className="drawer-note">
+              跟随全局：{gpuLabel(props?.gpu_identity_global) || "真实 GPU"}
+              {/^(?:com\.android|org\.lineageos)\./.test(packageName) && "（Android 自带的应用不跟随全局值，使用真实 GPU）"}
+            </p>
+          )}
           {gpuMode === "custom" && (
             <div className="gpu-custom">
               <label>

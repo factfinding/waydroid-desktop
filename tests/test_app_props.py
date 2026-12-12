@@ -46,6 +46,27 @@ class AppPropsTests(unittest.TestCase):
                                  ["prop", "get", "persist.waydroid.fake_touch.com.a.b"]])
         self.assertEqual(result["value"], "1")
 
+    def test_the_device_wide_gpu_identity_is_one_property(self):
+        calls = []
+
+        def user_command(args):
+            calls.append(args)
+            return "custom:Qualcomm|Adreno (TM) 840" if args[1] == "get" else ""
+
+        with patch.object(app_props, "user_command", side_effect=user_command):
+            result = app_props.apply_global_gpu("custom:Qualcomm|Adreno (TM) 840")
+        self.assertEqual(calls, [["prop", "set", "persist.waydroid.gpu_identity", "custom:Qualcomm|Adreno (TM) 840"],
+                                 ["prop", "get", "persist.waydroid.gpu_identity"]])
+        self.assertEqual(result["value"], "custom:Qualcomm|Adreno (TM) 840")
+        # "native" globally is the real GPU: the property is cleared.
+        with patch.object(app_props, "user_command", return_value="") as user_command:
+            self.assertEqual(app_props.apply_global_gpu("native")["value"], "")
+        user_command.assert_any_call(["prop", "set", "persist.waydroid.gpu_identity", ""])
+        with patch.object(app_props, "user_command") as user_command:
+            with self.assertRaises(ValueError):
+                app_props.apply_global_gpu("mali")
+            user_command.assert_not_called()
+
     def test_a_setting_android_did_not_keep_is_an_error(self):
         with patch.object(app_props, "user_command", return_value=""):
             with self.assertRaises(RuntimeError):
@@ -74,6 +95,7 @@ class StatusPropsTests(unittest.TestCase):
         "[persist.waydroid.fake_touch.bad;name]: [1]",
         "[persist.waydroid.gpu_identity.com.miHoYo.ys.bilibili]: [custom:Qualcomm|Adreno (TM) 740]",
         "[persist.waydroid.gpu_identity.com.a.b]: []",
+        "[persist.waydroid.gpu_identity]: [custom:ARM|Mali-G715]",
         "[berberis.fz_ignore]: [1]",
     ])
 
@@ -86,6 +108,8 @@ class StatusPropsTests(unittest.TestCase):
         self.assertEqual(props["touch_legacy"], "com.blizzard.*,com.halfbrick.fruitninjafree")
         self.assertEqual(props["gpu_identity"],
                          {"com.miHoYo.ys.bilibili": "custom:Qualcomm|Adreno (TM) 740"})
+        self.assertEqual(props["gpu_identity_global"], "custom:ARM|Mali-G715")
+        self.assertEqual(berberis.app_properties("")["gpu_identity_global"], "")
         self.assertEqual(berberis.app_properties("")["capabilities"],
                          {"gpu_identity": False, "touch": False, "window_size": False})
 

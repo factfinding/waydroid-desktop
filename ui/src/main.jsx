@@ -412,17 +412,22 @@ function Desktop() {
         return { message: result?.dexopt?.state === "running" ? "正在停止编译" : "编译已停止" };
       return { message: "正在后台编译应用，进度见“应用预编译”" };
     });
-  // The device identity overrides; saved for the next Android start.
-  const saveIdentity = (values, title) =>
+  // The device identity overrides (applied at the next Android start) and the
+  // device-wide GPU identity (applied when an app next starts).
+  const saveIdentity = (change, title) =>
     job(title, async () => {
-      const result = await api.identity(values);
+      const done = [];
+      if (change.identityChanged) {
+        const result = await api.identity(change.values, change.props);
+        if (result?.canceled) return result;
+        done.push(result?.running ? "设备身份重启 Android 后生效" : "设备身份下次启动 Android 时生效");
+      }
+      if (change.gpuChanged) {
+        await api.gpuIdentity(change.gpu);
+        done.push("GPU 标识在应用下次启动时生效");
+      }
       await loadTranslation();
-      if (result?.canceled) return result;
-      return {
-        message: result?.running
-          ? "设备身份已保存，重启 Android 后生效"
-          : "设备身份已保存，下次启动 Android 时生效",
-      };
+      return { message: `已保存：${done.join("，")}` };
     });
   // A per-application Waydroid property (GPU identity, touch compatibility).
   const changeAppSetting = (app, kind, value, success) =>
@@ -1200,6 +1205,7 @@ function Desktop() {
                   />
                   <DeviceIdentity
                     status={translation?.identity}
+                    gpuGlobal={translation?.app_props?.gpu_identity_global}
                     busy={busy}
                     save={saveIdentity}
                     Button={Button}

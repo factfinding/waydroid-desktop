@@ -1,42 +1,75 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, CircleHelp, ClipboardPaste, RotateCcw, Smartphone, TriangleAlert } from "lucide-react";
+import { Check, CircleHelp, ClipboardPaste, MonitorSmartphone, RotateCcw, Smartphone, TriangleAlert } from "lucide-react";
+import { Segmented } from "./Translation.jsx";
+import { customGpuError, customGpuValue, gpuChoice, gpuLabel } from "./appsettings.mjs";
 import {
+  GLOBAL_GPU_CHOICES,
   IDENTITY_FIELDS,
   IDENTITY_GROUPS,
+  IDENTITY_PRESETS,
+  dropPartitions,
   fieldError,
   identityDraft,
   identityRequest,
   identityWarnings,
   importIdentity,
+  matchingPreset,
+  presetState,
   sameIdentity,
+  samePartitions,
 } from "./identity.mjs";
 
 // The device identity Android reports (identity.py): saved overrides of the
-// product and build strings, applied when Android next starts.
-export function DeviceIdentity({ status, busy, save, Button }) {
+// product and build strings, applied when Android next starts, and the
+// device-wide GPU identity (app_props.py), applied when an app next starts.
+export function DeviceIdentity({ status, gpuGlobal, busy, save, Button }) {
   const configured = status?.configured;
+  const savedPartitions = status?.partitions || {};
+  const savedGpu = gpuGlobal || "";
   const current = status?.current || {};
   const [draft, setDraft] = useState(() => identityDraft(configured));
+  const [partitions, setPartitions] = useState(savedPartitions);
+  const [gpu, setGpu] = useState(savedGpu);
+  const [customGpu, setCustomGpu] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   const [imported, setImported] = useState("");
   // The status is polled; only a change of the saved values replaces the form.
-  const savedKey = useRef(JSON.stringify(configured || {}));
+  const savedKey = useRef(JSON.stringify([configured || {}, savedPartitions, savedGpu]));
   useEffect(() => {
-    const key = JSON.stringify(configured || {});
+    const key = JSON.stringify([configured || {}, savedPartitions, savedGpu]);
     if (key === savedKey.current) return;
     savedKey.current = key;
     setDraft(identityDraft(configured));
+    setPartitions(savedPartitions);
+    setGpu(savedGpu);
+    setCustomGpu(false);
     setImported("");
-  }, [configured]);
+  }, [configured, savedPartitions, savedGpu]);
 
   if (!status) return null;
   const errors = Object.fromEntries(IDENTITY_FIELDS.map((field) => [field, fieldError(field, draft[field])]));
-  const invalid = Object.values(errors).some(Boolean);
-  const unchanged = sameIdentity(draft, identityDraft(configured));
-  const overridden = IDENTITY_FIELDS.some((field) => configured?.[field]);
+  const choice = gpuChoice(gpu);
+  const gpuMode = customGpu ? "custom" : choice.mode === "native" ? "" : choice.mode;
+  const gpuError = gpuMode === "custom" ? customGpuError(choice.vendor, choice.renderer) : "";
+  const invalid = Object.values(errors).some(Boolean) || Boolean(gpuError);
+  const identityChanged =
+    !sameIdentity(draft, identityDraft(configured)) || !samePartitions(partitions, savedPartitions);
+  const gpuChanged = gpu !== savedGpu;
+  const overridden = IDENTITY_FIELDS.some((field) => configured?.[field]) || Object.keys(savedPartitions).length > 0;
   const warnings = identityWarnings(draft, current, status.release);
+  const preset = matchingPreset(draft, partitions);
+  const savedPreset = matchingPreset(identityDraft(configured), savedPartitions);
+  const partitionCount = Object.keys(partitions).length;
 
+  function choosePreset(entry) {
+    const state = presetState(entry);
+    setDraft(state.draft);
+    setPartitions(state.partitions);
+    setGpu(state.gpu);
+    setCustomGpu(false);
+    setImported("");
+  }
   function readPasted() {
     const { values, found } = importIdentity(pasted);
     if (!found) {
@@ -44,9 +77,19 @@ export function DeviceIdentity({ status, busy, save, Button }) {
       return;
     }
     setDraft(values);
+    setPartitions({});
     setImported(`读取了 ${found} 项，检查后点“保存”`);
     setPasting(false);
     setPasted("");
+  }
+  function request(values, props, gpuValue) {
+    return {
+      values,
+      props,
+      gpu: gpuValue,
+      identityChanged: !sameIdentity(values, identityDraft(configured)) || !samePartitions(props, savedPartitions),
+      gpuChanged: gpuValue !== savedGpu,
+    };
   }
 
   return (
@@ -57,8 +100,9 @@ export function DeviceIdentity({ status, busy, save, Button }) {
             <Smartphone size={19} /> 设备身份
           </h2>
           <p>
-            应用读到的品牌、型号和系统构建信息。留空的项使用镜像自带的值。
-            保存后重启 Android 生效。Android 版本、安全补丁和硬件信息不在这里改。
+            应用读到的品牌、型号、系统构建信息和 GPU。可以选一款常见机型，也可以从自己的手机导入。
+            留空的项使用镜像自带的值。品牌和构建信息重启 Android 后生效，GPU 在应用下次启动时生效。
+            Android 版本、安全补丁和硬件信息不在这里改。
           </p>
         </div>
         <Button icon={ClipboardPaste} disabled={Boolean(busy)} onClick={() => setPasting(!pasting)}>
@@ -74,7 +118,7 @@ export function DeviceIdentity({ status, busy, save, Button }) {
         <div className="identity-import">
           <p>
             在一台真实手机上运行 <code>adb shell getprop</code>，把输出整个粘贴到这里。
-            只读取上面这些字段，序列号、IMEI 等唯一标识不会被读取。
+            只读取下面这些字段，序列号、IMEI 等唯一标识不会被读取。
           </p>
           <textarea
             value={pasted}
@@ -89,8 +133,27 @@ export function DeviceIdentity({ status, busy, save, Button }) {
           </Button>
         </div>
       )}
-      {imported && !pasting && <p className="identity-note">{imported}</p>}
       <fieldset disabled={Boolean(busy)}>
+        <div className="identity-group">
+          <h3>常见机型</h3>
+          <div className="identity-presets" role="radiogroup" aria-label="常见机型">
+            {IDENTITY_PRESETS.map((entry) => (
+              <button
+                key={entry.id}
+                role="radio"
+                aria-checked={preset?.id === entry.id}
+                className={`identity-preset ${preset?.id === entry.id ? "selected" : ""}`}
+                onClick={() => choosePreset(entry)}
+              >
+                <strong>{entry.label}</strong>
+                <span>{entry.note}</span>
+                <small>GPU：{gpuLabel(entry.gpu)}</small>
+              </button>
+            ))}
+          </div>
+          {preset && <p className="identity-note">取自真机固件的属性：{preset.source}</p>}
+          {imported && !pasting && <p className="identity-note">{imported}</p>}
+        </div>
         {IDENTITY_GROUPS.map(([group, fields]) => (
           <div key={group} className="identity-group">
             <h3>{group}</h3>
@@ -105,7 +168,10 @@ export function DeviceIdentity({ status, busy, save, Button }) {
                     maxLength={200}
                     spellCheck={false}
                     placeholder={current[field] || "（空）"}
-                    onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+                    onChange={(e) => {
+                      setDraft({ ...draft, [field]: e.target.value });
+                      setPartitions(dropPartitions(partitions, field));
+                    }}
                   />
                   {errors[field] && <em>{errors[field]}</em>}
                 </label>
@@ -113,6 +179,53 @@ export function DeviceIdentity({ status, busy, save, Button }) {
             </div>
           </div>
         ))}
+        {partitionCount > 0 && (
+          <p className="identity-note">
+            另有 {partitionCount} 项分区属性使用真机的原始值（例如 system 或 vendor 分区自己的型号和 fingerprint）；
+            改动对应字段后，这些分区跟随字段。
+          </p>
+        )}
+        <div className="identity-group">
+          <h3>
+            <MonitorSmartphone size={14} /> GPU
+          </h3>
+          <p className="identity-note">
+            没有单独设置 GPU 标识的应用使用这里的值，OpenGL ES 和 Vulkan 报告同一个身份。
+            在应用设置里单独设置过的应用（例如原神）不受影响；Android 自带的应用始终使用真实 GPU。
+          </p>
+          <Segmented
+            label="全局 GPU 标识"
+            value={gpuMode}
+            options={GLOBAL_GPU_CHOICES}
+            onChange={(mode) => {
+              setCustomGpu(mode === "custom");
+              setGpu(mode === "custom" ? customGpuValue(choice.vendor || "", choice.renderer || "") : mode);
+            }}
+          />
+          {gpuMode === "custom" && (
+            <div className="gpu-custom identity-gpu-custom">
+              <label>
+                <span>厂商</span>
+                <input
+                  value={choice.vendor}
+                  maxLength={82}
+                  onChange={(e) => setGpu(customGpuValue(e.target.value, choice.renderer))}
+                  placeholder="例如 ARM、Qualcomm"
+                />
+              </label>
+              <label>
+                <span>渲染器（Vulkan 设备名）</span>
+                <input
+                  value={choice.renderer}
+                  maxLength={82}
+                  onChange={(e) => setGpu(customGpuValue(choice.vendor, e.target.value))}
+                  placeholder="例如 Adreno (TM) 750"
+                />
+              </label>
+              {gpuError && (choice.vendor || choice.renderer) && <span className="field-error">{gpuError}</span>}
+            </div>
+          )}
+        </div>
         {warnings.length > 0 && (
           <div className="inline-notice warning identity-warnings">
             <TriangleAlert size={17} />
@@ -128,21 +241,28 @@ export function DeviceIdentity({ status, busy, save, Button }) {
           所有应用的代码缓存（包括翻译缓存）会清空重建，启动更慢。换身份后，账号可能要求重新验证设备。
         </div>
         <div className="settings-actions">
-          <span>{overridden ? "正在使用自定义的设备身份。" : "正在使用镜像自带的设备身份。"}</span>
+          <span>
+            {overridden
+              ? savedPreset
+                ? `已保存 ${savedPreset.label} 的设备身份。`
+                : "已保存自定义的设备身份。"
+              : "使用镜像自带的设备身份。"}
+            {savedGpu ? ` 全局 GPU：${gpuLabel(savedGpu)}。` : ""}
+          </span>
           <div className="identity-actions">
             <Button
               icon={RotateCcw}
-              disabled={!overridden}
-              onClick={() => save({}, "恢复镜像的设备身份")}
+              disabled={!overridden && !savedGpu}
+              onClick={() => save(request({}, {}, ""), "恢复默认的设备身份")}
             >
               恢复镜像默认
             </Button>
             <Button
               kind="primary"
               icon={Check}
-              disabled={invalid || unchanged}
-              title={invalid ? Object.values(errors).find(Boolean) : undefined}
-              onClick={() => save(identityRequest(draft), "保存设备身份")}
+              disabled={invalid || (!identityChanged && !gpuChanged)}
+              title={invalid ? Object.values(errors).find(Boolean) || gpuError : undefined}
+              onClick={() => save(request(identityRequest(draft), partitions, gpu), "保存设备身份")}
             >
               保存
             </Button>

@@ -1,6 +1,9 @@
 // Pure helpers of the device identity panel (no React), shared with its tests.
 // The property contract (which properties a field sets, the format rules) is
 // in identity.py; fieldError() repeats its rules for immediate feedback.
+import { IDENTITY_PRESETS } from "./identity-presets.mjs";
+
+export { IDENTITY_PRESETS };
 
 // [group, [[field, label, what apps read]]]
 export const IDENTITY_GROUPS = [
@@ -153,3 +156,45 @@ export function identityWarnings(values, current, release) {
     warnings.push(`构建风味 ${value("flavor")} 和构建类型 ${value("type")} 不一致`);
   return warnings;
 }
+
+// The field a partition copy belongs to (identity.py PARTITION_PROPS).
+export function partitionField(prop) {
+  if (prop === "ro.build.product") return "device";
+  const product = /^ro\.product\.[a-z_]+\.(brand|manufacturer|model|name|device)$/.exec(prop);
+  if (product) return product[1];
+  const build = /^ro\.[a-z_]+\.build\.(fingerprint|type|tags)$/.exec(prop);
+  return build ? build[1] : null;
+}
+
+// Partition values without those of `field` (they follow an edited field).
+export function dropPartitions(partitions, field) {
+  return Object.fromEntries(Object.entries(partitions || {}).filter(([prop]) => partitionField(prop) !== field));
+}
+
+export const samePartitions = (a, b) => {
+  const left = Object.entries(a || {}).filter(([, value]) => value);
+  const right = Object.entries(b || {}).filter(([, value]) => value);
+  return left.length === right.length && left.every(([prop, value]) => b[prop] === value);
+};
+
+// {draft, partitions, gpu} of a preset.
+export function presetState(preset) {
+  return { draft: identityDraft(preset.fields), partitions: { ...preset.props }, gpu: preset.gpu };
+}
+
+// The preset the form equals, if any.
+export function matchingPreset(draft, partitions) {
+  return IDENTITY_PRESETS.find(
+    (preset) => sameIdentity(draft, preset.fields) && samePartitions(partitions, preset.props),
+  );
+}
+
+// The device-wide GPU identity choices: the per-app presets without "native"
+// and "follow", with "" as the real GPU.
+export const GLOBAL_GPU_CHOICES = [
+  ["", "真实 GPU", "报告这台机器真实的 GPU"],
+  ["mali-g710", "Mali-G710", "ARM / Mali-G710"],
+  ["mali-g77", "Mali-G77", "ARM / Mali-G77MC9"],
+  ["adreno-750", "Adreno 750", "Qualcomm / Adreno (TM) 750"],
+  ["custom", "自定义", "自己填写厂商和渲染器名称"],
+];

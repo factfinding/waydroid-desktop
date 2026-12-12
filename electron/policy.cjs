@@ -19,6 +19,7 @@ const METHODS = new Set([
   "app-setting",
   "dexopt",
   "identity",
+  "gpu-identity",
 ]);
 const READS = new Set([
   "snapshot",
@@ -128,24 +129,28 @@ const IDENTITY_FIELDS = new Set([
   "host",
 ]);
 
+const plainObject = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const identityValue = (value) =>
+  typeof value === "string" &&
+  value.length <= 200 &&
+  /^[\x20-\x24\x26-\x7e]*$/.test(value);
+
+// values: {field: value}; props: partition copies {ro.*: value} that differ
+// from their field (identity.py checks which properties these may be).
 function validateIdentity(params) {
-  const values = params.values;
-  if (
-    Object.keys(params).join(",") !== "values" ||
-    !values ||
-    typeof values !== "object" ||
-    Array.isArray(values)
-  )
+  const keys = Object.keys(params).sort().join(",");
+  if (!["values", "props,values"].includes(keys) || !plainObject(params.values))
     throw new Error("无效的设备身份参数");
-  for (const [field, value] of Object.entries(values)) {
+  for (const [field, value] of Object.entries(params.values)) {
     if (!IDENTITY_FIELDS.has(field)) throw new Error("无效的设备身份字段");
-    if (
-      typeof value !== "string" ||
-      value.length > 200 ||
-      !/^[\x20-\x24\x26-\x7e]*$/.test(value)
-    )
-      throw new Error("无效的设备身份");
+    if (!identityValue(value)) throw new Error("无效的设备身份");
   }
+  if (keys === "values") return;
+  if (!plainObject(params.props)) throw new Error("无效的设备身份参数");
+  for (const [name, value] of Object.entries(params.props))
+    if (!/^ro\.[a-z0-9_]+(?:\.[a-z0-9_]+)+$/.test(name) || !identityValue(value))
+      throw new Error("无效的设备身份分区值");
 }
 
 function trustedFrame(frame, window) {
@@ -192,6 +197,14 @@ function validate(method, params) {
   if (method === "berberis") validateBerberis(params);
   if (method === "app-setting") validateAppSetting(params);
   if (method === "identity") validateIdentity(params);
+  if (
+    method === "gpu-identity" &&
+    (Object.keys(params).join(",") !== "value" ||
+      typeof params.value !== "string" ||
+      params.value.length > 91 ||
+      !GPU_IDENTITY.test(params.value))
+  )
+    throw new Error("无效的 GPU 标识");
   // The renderer chooses software rendering and whether to use downloaded
   // images; the folder itself comes from the main process's dialog.
   if (

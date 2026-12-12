@@ -141,7 +141,8 @@ python3 scripts/build-deb.py --distro aosc --waydroid-source ../waydroid \
   9:20、9:16（手机），按屏幕八成范围内能放下的最大尺寸计算；或自定义“宽x高”（逻辑像素）。
   只在独立窗口模式下、应用新打开时生效。需要镜像的 WayDroidService 设置
   `waydroid.window_size_per_app=1`（lineage-sdk 的启动边界支持）。
-- 图形：GPU 标识（`persist.waydroid.gpu_identity.<包名>`）：默认规则、真实 GPU、Mali-G710、
+- 图形：GPU 标识（`persist.waydroid.gpu_identity.<包名>`）：跟随全局（“设置 → 设备身份”里的全局
+  GPU 标识，没有全局值时是真实 GPU）、真实 GPU、Mali-G710、
   Mali-G77、Adreno 750 或自定义的厂商/渲染器名称。OpenGL ES 和 Vulkan 报告同一个身份：GL 的厂商和
   渲染器，Vulkan 的设备名（厂商是 ARM 或 Qualcomm 时连同厂商和驱动标识，由 v0.3.0 镜像的 RADV 读取）。
   需要镜像支持 `ro.waydroid.gpu_identity_per_app=1`。
@@ -204,8 +205,9 @@ waydroid-desktop dexopt cancel
 ## 设备身份
 
 “设置”页的“设备身份”改写应用读到的品牌、厂商、型号、产品名、设备代号、主板、SoC，
-以及 fingerprint、构建描述、版本号、构建风味、构建类型、构建标签、构建用户和主机。
-留空的项使用镜像自带的值，“恢复镜像默认”清除全部覆盖。“从手机导入”读取一台真实手机的
+以及 fingerprint、构建描述、版本号、构建风味、构建类型、构建标签、构建用户和主机，
+还有没有单独设置的应用读到的 GPU。
+留空的项使用镜像自带的值，“恢复镜像默认”清除全部覆盖和全局 GPU 标识。“从手机导入”读取一台真实手机的
 `adb shell getprop` 输出，只取上面这些字段，不读取序列号、IMEI 等唯一标识。
 输入框里的灰色文字是 Android 现在报告的值；字段之间互相矛盾时（例如 fingerprint 里的品牌、
 类型、标签或 Android 版本和对应字段不同），页面列出矛盾之处，但不阻止保存。
@@ -227,8 +229,41 @@ AOSP 的 test key，只改标签不能改变它；硬件密钥证明（Play Inte
 所有应用的代码缓存（包括 Berberis 的 JIT 缓存）清空重建，启动更慢。换了身份，应用账号可能要求
 重新验证设备，选定后不宜频繁更换。
 
-实现：同一个固定助手的 `identity set [FIELD VALUE]...`：列出的字段被设置，其他字段恢复镜像的值；
-字段、顺序和格式由 `identity.py` 校验。polkit 动作 `identity` 需要管理员授权。翻译状态里带有
+### 常见机型
+
+“常见机型”是几款真实手机的 Android 16 正式版身份，取自公开的固件转储（`build.prop`），
+连同与之相配的 GPU 名称：
+
+| 机型 | 地区 | SoC | GPU 标识 |
+| --- | --- | --- | --- |
+| Xiaomi 17 Pro（25098PN5AC） | 国行 | 骁龙 8 至尊版 Gen 5 | Qualcomm / Adreno (TM) 840 |
+| REDMI Turbo 4 Pro（25053RT47C） | 国行 | 骁龙 8s Gen 4 | Qualcomm / Adreno (TM) 825 |
+| POCO F6（24069PC21G） | 国际版 | 骁龙 8s Gen 3 | Qualcomm / Adreno (TM) 735 |
+| Pixel 9 Pro | Google | Tensor G4 | ARM / Mali-G715 |
+| Pixel Tablet | Google | Tensor G2 | ARM / Mali-G710（同原神的设置） |
+
+真机各分区的属性并不都一样：Pixel 的 system 分区是通用的（型号 `Generic System`），小米的
+vendor、odm 分区停在更早的 Android 版本、用 `mivendor` 的名字。预设连这些分区值一起写入，
+不把所有副本改成同一个值；改动某个字段后，它的分区副本改为跟随字段。
+
+预设由 `scripts/identity-presets.py` 从转储生成 `ui/src/identity-presets.mjs`：按 init 的顺序读
+各分区的 `build.prop`，按 `ro.product.property_source_order` 推出 `ro.product.*`，记下仓库和
+分支。高通手机的 `ro.soc.model` 在开机时由芯片设置，不在转储里，预设填芯片型号（SM8850 等）。
+不收录的：没有正式型号的转储（小米 15 等通用 `mivendor` 系统在开机时才设置型号）、Android 17
+测试版，以及不知道 GPU 名称的机型（Pixel 10）。
+
+### GPU
+
+全局 GPU 标识（`persist.waydroid.gpu_identity`）用于没有单独设置 GPU 标识的应用：OpenGL ES 和
+Vulkan 报告同一个身份，取值和按应用的设置相同。应用中心里单独设置过的应用（例如原神为修正贴图、
+启用 Vulkan 设成的 Mali-G710）不受影响；`com.android.*`、`org.lineageos.*`（Android 自带的界面）
+和没有包名的进程（SurfaceFlinger 等）始终是真实 GPU。它和按应用的设置一样由桌面用户以
+`waydroid prop set` 保存并读回，应用下次启动时生效，需要 2026-12-12 及以后的 Mesa（GL 驱动和
+RADV 在应用没有自己的值时读全局值）。
+
+实现：同一个固定助手的 `identity set [FIELD VALUE]... [PROPERTY VALUE]...`：列出的字段被设置，
+列出的分区属性替换该字段的对应副本，其他都恢复镜像的值；字段、分区属性、顺序和格式由
+`identity.py` 校验。polkit 动作 `identity` 需要管理员授权。翻译状态里带有
 已保存的覆盖、Android 当前报告的值，以及已保存的覆盖是否还没有生效（与本次启动加载的
 `/var/lib/waydroid/waydroid.prop` 比较）。
 
@@ -243,7 +278,7 @@ AOSP 的 test key，只改标签不能改变它；硬件密钥证明（Play Inte
   和应用预编译的结果。
 - `dexopt.py`：应用预编译（ART）：后台运行编译、解析进度和结果、停止。
 - `identity.py`：设备身份的字段、各字段写入的属性、格式校验和状态。
-- `app_props.py`：按应用的窗口大小、GPU 标识和触屏兼容，校验后以 `waydroid prop set` 保存并读回。
+- `app_props.py`：按应用的窗口大小、GPU 标识和触屏兼容，以及全局 GPU 标识，校验后以 `waydroid prop set` 保存并读回。
 - `bridge.py`：普通用户 JSON-lines 服务，通过父子进程管道通信，不监听 HTTP 端口。
 - `electron/`：主进程、沙箱 preload 和固定操作 IPC；本机文件选择和卸载确认在主进程。
 - `ui/`：React 工作台、应用中心、设置、安装与诊断页面，无远程页面、字体或 CDN。

@@ -35,8 +35,11 @@ contextBridge.exposeInMainWorld(
     // The ART compilation of the applications: "start" or "cancel".
     dexopt: (action) => ipcRenderer.invoke("desktop:call", "dexopt", { action }),
     // Device identity overrides {field: value}; applies at the next start.
-    identity: (values) =>
-      ipcRenderer.invoke("desktop:call", "identity", { values }),
+    identity: (values, props) =>
+      ipcRenderer.invoke("desktop:call", "identity", { values, props: props || {} }),
+    // The device-wide GPU identity for apps without their own setting.
+    gpuIdentity: (value) =>
+      ipcRenderer.invoke("desktop:call", "gpu-identity", { value }),
     appSetting: (params) =>
       ipcRenderer.invoke("desktop:call", "app-setting", params),
     exportLogs: () => ipcRenderer.invoke("desktop:call", "export-logs", {}),

@@ -201,3 +201,17 @@ test("device identity requests carry known fields with plain values", () => {
   ])
     assert.throws(() => validate("identity", params), JSON.stringify(params));
 });
+test("partition values and the device-wide GPU identity are checked", () => {
+  assert.doesNotThrow(() =>
+    validate("identity", {
+      values: { brand: "Example" },
+      props: { "ro.product.system.model": "Generic System", "ro.vendor.build.fingerprint": "a/b/c:14/X/1:user/release-keys" },
+    }),
+  );
+  for (const props of [[], null, { "persist.sys.x": "1" }, { "ro.product.system.model": "50%" }, { "ro.": "x" }])
+    assert.throws(() => validate("identity", { values: {}, props }), JSON.stringify(props));
+  for (const value of ["", "mali-g710", "adreno-750", "custom:Qualcomm|Adreno (TM) 840"])
+    assert.doesNotThrow(() => validate("gpu-identity", { value }), value);
+  for (const params of [{}, { value: "mali" }, { value: 1 }, { value: "", package: "com.a.b" }])
+    assert.throws(() => validate("gpu-identity", params), JSON.stringify(params));
+});

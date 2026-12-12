@@ -9,7 +9,10 @@ once per start: a change applies when Android next starts.
 A field sets one property and its per-partition copies, so that the values
 apps can compare agree (Build.BRAND and ro.product.vendor.brand,
 Build.FINGERPRINT and ro.vendor.build.fingerprint, ...). An empty field
-removes the override and the image's value returns.
+removes the override and the image's value returns. A real phone's copies
+are not all equal (a generic system partition, a vendor partition at an
+older Android version): partition values set one copy to another value, as
+the presets taken from phones do.
 
 Not managed here:
 - the Android version, security patch, build ID and incremental (they stay
@@ -65,6 +68,8 @@ FIELDS = {
     "user": ["ro.build.user"],
     "host": ["ro.build.host"],
 }
+# Per-partition copy -> its field.
+PARTITION_PROPS = {prop: field for field, props in FIELDS.items() for prop in props[1:]}
 MAX_LENGTH = 200
 # Printable ASCII without "%": Waydroid reads waydroid.cfg with ConfigParser's
 # interpolation, which fails on a stray "%".
@@ -122,36 +127,60 @@ def validate(values):
     return result
 
 
-def words(values):
-    """The helper's argv: `identity set [FIELD VALUE]...`. Every field
-    listed is set and every other field returns to the image's value."""
+def validate_props(props):
+    """{partition property: value} with only valid, non-empty values, sorted."""
+    if props is None:
+        return {}
+    if not isinstance(props, dict):
+        raise ValueError("分区值必须是对象")
+    result = {}
+    for prop in sorted(props):
+        if prop not in PARTITION_PROPS:
+            raise ValueError("不是设备身份的分区属性：" + str(prop))
+        value = props[prop]
+        if value is None or value == "":
+            continue
+        check(PARTITION_PROPS[prop], value)
+        result[prop] = value
+    return result
+
+
+def words(values, props=None):
+    """The helper's argv: `identity set [FIELD VALUE]... [PROPERTY VALUE]...`,
+    fields in field order, then partition values by property name. Every
+    field listed is set (with its copies), every partition value listed
+    replaces its copy, and everything else returns to the image's value."""
     result = ["identity", "set"]
-    for field, value in validate(values).items():
-        result += [field, value]
+    for key, value in [*validate(values).items(), *validate_props(props).items()]:
+        result += [key, value]
     return result
 
 
 def parse_words(argv):
-    """The {field: value} of the helper's argv after `identity`, exactly as
-    words() makes it: `set` then pairs in field order, each field once."""
+    """(fields, partition values) of the helper's argv after `identity`,
+    exactly as words() makes it."""
     if argv[:1] != ["set"] or len(argv) % 2 != 1:
-        raise ValueError("用法：waydroid-desktop-berberis identity set [FIELD VALUE]...")
+        raise ValueError("用法：waydroid-desktop-berberis identity set [FIELD VALUE]... [PROPERTY VALUE]...")
     pairs = list(zip(argv[1::2], argv[2::2]))
     order = list(FIELDS)
-    positions = [order.index(field) if field in FIELDS else -1 for field, _ in pairs]
-    if -1 in positions or positions != sorted(set(positions)):
+    fields = [(key, value) for key, value in pairs if key in FIELDS]
+    props = pairs[len(fields):]
+    positions = [order.index(key) for key, _ in fields]
+    names = [key for key, _ in props]
+    if positions != sorted(set(positions)) or names != sorted(set(names)) or \
+            any(key not in PARTITION_PROPS for key in names):
         raise ValueError("设备身份字段无效、重复或顺序不对")
-    values = dict(pairs)
-    if words(values)[2:] != argv[1:]:
+    values, partitions = dict(fields), dict(props)
+    if words(values, partitions)[2:] != argv[1:]:
         raise ValueError("无效的设备身份参数")
-    return values
+    return values, partitions
 
 
-def assignments(values):
+def assignments(values, props=None):
     """(property, value or None) for every managed property: the overrides
-    `values` asks for, None (removed) for the others."""
-    values = validate(values)
-    return [(prop, values.get(field)) for field, props in FIELDS.items() for prop in props]
+    the fields and partition values ask for, None (removed) for the others."""
+    values, props = validate(values), validate_props(props)
+    return [(prop, props.get(prop, values.get(field))) for field, names in FIELDS.items() for prop in names]
 
 
 def cfg_properties(cfg_text):
@@ -192,15 +221,28 @@ def fields_of(props):
     return {field: props.get(names[0]) or None for field, names in FIELDS.items()}
 
 
+def partitions_of(props):
+    """The partition values of a set of overrides: copies whose value is not
+    their field's."""
+    fields = fields_of(props)
+    return {prop: props[prop] for prop in sorted(PARTITION_PROPS)
+            if props.get(prop) and props[prop] != fields[PARTITION_PROPS[prop]]}
+
+
+def managed(props):
+    return {prop: props[prop] for names in FIELDS.values() for prop in names if props.get(prop)}
+
+
 def status(cfg_text, session_text, getprop_text):
     """What the desktop shows:
-    - configured: the saved overrides (waydroid.cfg);
+    - configured: the saved field overrides (waydroid.cfg);
+    - partitions: the saved partition values;
     - current: what the running Android reports (getprop);
     - pending: the saved overrides differ from those this Android start
       loaded (waydroid.prop, generated at the session start);
     - release: the Android version, which the fingerprint should name."""
-    configured = fields_of(cfg_properties(cfg_text))
-    loaded = fields_of(prop_file(session_text))
+    saved = managed(cfg_properties(cfg_text))
     props = getprop(getprop_text)
-    return {"configured": configured, "current": fields_of(props),
-            "pending": configured != loaded, "release": props.get("ro.build.version.release", "")}
+    return {"configured": fields_of(saved), "partitions": partitions_of(saved), "current": fields_of(props),
+            "pending": saved != managed(prop_file(session_text)),
+            "release": props.get("ro.build.version.release", "")}

@@ -4,7 +4,7 @@
 // persist.waydroid.gpu_identity.<package>: the GPU an app sees, as the GL
 // vendor/renderer and as the Vulkan device (the image's RADV reads it too).
 export const GPU_CHOICES = [
-  ["", "默认规则", "不单独设置，使用 Mesa 驱动自带的规则（目前与真实 GPU 相同）"],
+  ["", "跟随全局", "不单独设置：使用“设置 → 设备身份”里的全局 GPU 标识，没有全局值时报告真实 GPU"],
   ["native", "真实 GPU", "报告这台机器真实的 GPU，其他驱动兼容设置照常生效"],
   ["mali-g710", "Mali-G710", "ARM / Mali-G710"],
   ["mali-g77", "Mali-G77", "ARM / Mali-G77MC9"],
